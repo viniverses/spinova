@@ -1,4 +1,4 @@
-import { betterAuthPlugin } from "../../../../http/plugins/better-auth.ts";
+import type { AuthPlugin } from "../../../../http/plugins/better-auth.ts";
 import { Elysia } from "elysia";
 
 import type { CheckoutCart } from "../../application/use-cases/checkout-cart.use-case.ts";
@@ -13,6 +13,7 @@ import { CheckoutPresenter } from "./presentation/checkout.presenter.ts";
 import { checkoutErrorMapper } from "./checkout.error-mapper.ts";
 
 export interface CheckoutRoutesDependencies {
+  authPlugin: AuthPlugin;
   checkoutCart: CheckoutCart;
 }
 
@@ -22,7 +23,7 @@ export const createCheckoutRoutes = (deps: CheckoutRoutesDependencies) => {
     name: "checkout-routes",
     normalize: "typebox",
   })
-    .use(betterAuthPlugin)
+    .use(deps.authPlugin)
     .use(checkoutErrorMapper)
     .post(
       "/",

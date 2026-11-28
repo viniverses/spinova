@@ -1,4 +1,4 @@
-import { betterAuthPlugin } from "../../../../http/plugins/better-auth.ts";
+import type { AuthPlugin } from "../../../../http/plugins/better-auth.ts";
 import { Elysia } from "elysia";
 
 import type { FindOrderById } from "../../application/use-cases/find-order-by-id.use-case.ts";
@@ -16,6 +16,7 @@ import { OrderPresenter } from "./presentation/order.presenter.ts";
 import { orderErrorMapper } from "./order.error-mapper.ts";
 
 export interface OrderRoutesDependencies {
+  authPlugin: AuthPlugin;
   listOrders: ListOrders;
   findOrderById: FindOrderById;
 }
@@ -26,7 +27,7 @@ export const createOrderRoutes = (deps: OrderRoutesDependencies) => {
     name: "order-routes",
     normalize: "typebox",
   })
-    .use(betterAuthPlugin)
+    .use(deps.authPlugin)
     .use(orderErrorMapper)
     .get(
       "/",

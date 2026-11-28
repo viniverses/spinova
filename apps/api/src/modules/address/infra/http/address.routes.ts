@@ -1,4 +1,4 @@
-import { betterAuthPlugin } from "../../../../http/plugins/better-auth.ts";
+import type { AuthPlugin } from "../../../../http/plugins/better-auth.ts";
 import { Elysia } from "elysia";
 
 import type { CreateAddress } from "../../application/use-cases/create-address.use-case.ts";
@@ -22,6 +22,7 @@ import {
 import { addressErrorMapper } from "./address.error-mapper.ts";
 
 export interface AddressRoutesDependencies {
+  authPlugin: AuthPlugin;
   listAddresses: ListAddresses;
   getDefaultAddress: GetDefaultAddress;
   createAddress: CreateAddress;
@@ -35,7 +36,7 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
     name: "address-routes",
     normalize: "typebox",
   })
-    .use(betterAuthPlugin)
+    .use(deps.authPlugin)
     .use(addressErrorMapper)
     .get(
       "/",

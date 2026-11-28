@@ -2,6 +2,10 @@ import { auth } from "@spinova/auth";
 
 import { createApp } from "./app.ts";
 import {
+  createAuthPlugin,
+  type AuthPlugin,
+} from "./http/plugins/better-auth.ts";
+import {
   CreateAddressUseCase,
   DeleteAddressUseCase,
   GetDefaultAddressUseCase,
@@ -67,7 +71,11 @@ export const createCheckoutContext = (tx: DatabaseTransaction): CheckoutTransact
   };
 };
 
-export const createRouteModules = () => {
+export const createRouteModules = (
+  authPlugin: AuthPlugin = createAuthPlugin(({ headers }) =>
+    auth.api.getSession({ headers }),
+  ),
+) => {
   const productRepository = new DrizzleProductRepository();
   const wishlistRepository = new DrizzleWishlistRepository();
   const cartRepository = new DrizzleCartRepository();
@@ -116,23 +124,28 @@ export const createRouteModules = () => {
       findProductById,
     }),
     wishlistRoutes: createWishlistRoutes({
+      authPlugin,
       getWishlist,
       addToWishlist,
       removeFromWishlist,
     }),
     cartRoutes: createCartRoutes({
+      authPlugin,
       getCart,
       addToCart,
       updateCartQuantity,
     }),
     orderRoutes: createOrderRoutes({
+      authPlugin,
       listOrders,
       findOrderById,
     }),
     checkoutRoutes: createCheckoutRoutes({
+      authPlugin,
       checkoutCart,
     }),
     addressRoutes: createAddressRoutes({
+      authPlugin,
       listAddresses,
       getDefaultAddress,
       createAddress,
@@ -142,8 +155,13 @@ export const createRouteModules = () => {
   };
 };
 
-export const createProductionApp = () =>
-  createApp({
+export const createProductionApp = () => {
+  const authPlugin = createAuthPlugin(({ headers }) =>
+    auth.api.getSession({ headers }),
+  );
+
+  return createApp({
     authHandler: auth.handler,
-    routeModules: createRouteModules(),
+    routeModules: createRouteModules(authPlugin),
   });
+};

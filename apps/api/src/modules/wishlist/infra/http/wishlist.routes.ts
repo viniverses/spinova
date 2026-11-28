@@ -1,4 +1,4 @@
-import { betterAuthPlugin } from "../../../../http/plugins/better-auth.ts";
+import type { AuthPlugin } from "../../../../http/plugins/better-auth.ts";
 import { Elysia } from "elysia";
 
 import type { AddToWishlist } from "../../application/use-cases/add-to-wishlist.use-case.ts";
@@ -18,6 +18,7 @@ import {
 } from "./wishlist.schemas.ts";
 
 export interface WishlistRoutesDependencies {
+  authPlugin: AuthPlugin;
   getWishlist: GetWishlist;
   addToWishlist: AddToWishlist;
   removeFromWishlist: RemoveFromWishlist;
@@ -29,7 +30,7 @@ export const createWishlistRoutes = (deps: WishlistRoutesDependencies) => {
     name: "wishlist-routes",
     normalize: "typebox",
   })
-    .use(betterAuthPlugin)
+    .use(deps.authPlugin)
     .use(wishlistErrorMapper)
     .get(
       "/",

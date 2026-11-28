@@ -1,4 +1,4 @@
-import { betterAuthPlugin } from "../../../../http/plugins/better-auth.ts";
+import type { AuthPlugin } from "../../../../http/plugins/better-auth.ts";
 import { Elysia } from "elysia";
 
 import type { AddToCart } from "../../application/use-cases/add-to-cart.use-case.ts";
@@ -18,6 +18,7 @@ import { CartPresenter } from "./presentation/cart.presenter.ts";
 import { cartErrorMapper } from "./cart.error-mapper.ts";
 
 export interface CartRoutesDependencies {
+  authPlugin: AuthPlugin;
   getCart: GetCart;
   addToCart: AddToCart;
   updateCartQuantity: UpdateCartQuantity;
@@ -29,7 +30,7 @@ export const createCartRoutes = (deps: CartRoutesDependencies) => {
     name: "cart-routes",
     normalize: "typebox",
   })
-    .use(betterAuthPlugin)
+    .use(deps.authPlugin)
     .use(cartErrorMapper)
     .get(
       "/",

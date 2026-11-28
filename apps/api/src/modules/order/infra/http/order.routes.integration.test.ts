@@ -1,9 +1,9 @@
-import { auth } from "@spinova/auth";
 import { Elysia } from "elysia";
 import { describe, expect, it, vi } from "vitest";
 
-import { Money } from "../../../../shared/value-objects/money.ts";
+import { createAuthPlugin } from "../../../../http/plugins/better-auth.ts";
 import { errorHandlerPlugin } from "../../../../http/plugins/error-handler.ts";
+import { Money } from "../../../../shared/value-objects/money.ts";
 import { Order } from "../../domain/entities/order.entity.ts";
 import { OrderNotFoundError } from "../../domain/order.errors.ts";
 import {
@@ -11,29 +11,13 @@ import {
   type OrderRoutesDependencies,
 } from "./order.routes.ts";
 
-const mockAuthenticatedSession = () =>
-  vi.spyOn(auth.api, "getSession").mockResolvedValue({
-    user: {
-      id: "user-123",
-      email: "test@example.com",
-      name: "Test User",
-      emailVerified: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-    session: {
-      id: "sess-1",
-      userId: "user-123",
-      token: "tok-1",
-      expiresAt: new Date(Date.now() + 100000),
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-  });
-
 const createOrderUseCaseMocks = (
   overrides: Partial<OrderRoutesDependencies> = {},
 ): OrderRoutesDependencies => ({
+  authPlugin: createAuthPlugin(async () => ({
+    user: { id: "user-123" },
+    session: { id: "sess-1", userId: "user-123" },
+  })),
   listOrders: { execute: vi.fn() },
   findOrderById: { execute: vi.fn() },
   ...overrides,
@@ -41,8 +25,6 @@ const createOrderUseCaseMocks = (
 
 describe("Order Routes Integration (Dependency Injection)", () => {
   it("injects mock order use-case and handles GET /orders/:id", async () => {
-    mockAuthenticatedSession();
-
     const orderId = "a0000000-0000-0000-0000-000000000001";
     const addressId = "b0000000-0000-0000-0000-000000000001";
     const mockOrder = new Order({
@@ -94,8 +76,6 @@ describe("Order Routes Integration (Dependency Injection)", () => {
   });
 
   it("maps order errors in the order HTTP adapter", async () => {
-    mockAuthenticatedSession();
-
     const orderId = "a0000000-0000-0000-0000-000000000001";
     const deps = createOrderUseCaseMocks({
       findOrderById: {

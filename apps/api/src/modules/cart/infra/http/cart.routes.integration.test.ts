@@ -1,36 +1,20 @@
-import { auth } from "@spinova/auth";
 import { Elysia } from "elysia";
 import { describe, expect, it, vi } from "vitest";
 
+import { createAuthPlugin } from "../../../../http/plugins/better-auth.ts";
 import { errorHandlerPlugin } from "../../../../http/plugins/error-handler.ts";
 import { Money } from "../../../../shared/value-objects/money.ts";
 import type { QuotedCart } from "../../application/cart-quote.ts";
 import { CartItemNotFoundError } from "../../domain/cart.errors.ts";
 import { createCartRoutes, type CartRoutesDependencies } from "./cart.routes.ts";
 
-const mockAuthenticatedSession = () =>
-  vi.spyOn(auth.api, "getSession").mockResolvedValue({
-    user: {
-      id: "user-123",
-      email: "test@example.com",
-      name: "Test User",
-      emailVerified: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-    session: {
-      id: "sess-1",
-      userId: "user-123",
-      token: "tok-1",
-      expiresAt: new Date(Date.now() + 100000),
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-  });
-
 const createCartUseCaseMocks = (
   overrides: Partial<CartRoutesDependencies> = {},
 ): CartRoutesDependencies => ({
+  authPlugin: createAuthPlugin(async () => ({
+    user: { id: "user-123" },
+    session: { id: "sess-1", userId: "user-123" },
+  })),
   getCart: { execute: vi.fn() },
   addToCart: { execute: vi.fn() },
   updateCartQuantity: { execute: vi.fn() },
@@ -39,8 +23,6 @@ const createCartUseCaseMocks = (
 
 describe("Cart Routes Integration (Dependency Injection)", () => {
   it("returns the quoted catalog view after adding a product", async () => {
-    mockAuthenticatedSession();
-
     const productId = "a0000000-0000-0000-0000-000000000001";
     const product = {
       id: productId,
@@ -112,8 +94,6 @@ describe("Cart Routes Integration (Dependency Injection)", () => {
   });
 
   it("injects mock cart use-case and handles GET /cart", async () => {
-    mockAuthenticatedSession();
-
     const emptyQuotedCart: QuotedCart = {
       cart: { id: null, items: [] },
       quote: {
@@ -157,8 +137,6 @@ describe("Cart Routes Integration (Dependency Injection)", () => {
   });
 
   it("preserves CART_ITEM_NOT_FOUND when PATCH references a missing product", async () => {
-    mockAuthenticatedSession();
-
     const productId = "a0000000-0000-0000-0000-000000000001";
     const deps = createCartUseCaseMocks({
       updateCartQuantity: {

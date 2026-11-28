@@ -1,7 +1,7 @@
-import { auth } from "@spinova/auth";
 import { Elysia } from "elysia";
 import { describe, expect, it, vi } from "vitest";
 
+import { createAuthPlugin } from "../../../../http/plugins/better-auth.ts";
 import { errorHandlerPlugin } from "../../../../http/plugins/error-handler.ts";
 import {
   AddressHasOrdersError,
@@ -13,29 +13,13 @@ import {
 } from "./address.routes.ts";
 import type { AddressDto } from "./address.schemas.ts";
 
-const mockAuthenticatedSession = () =>
-  vi.spyOn(auth.api, "getSession").mockResolvedValue({
-    user: {
-      id: "user-123",
-      email: "test@example.com",
-      name: "Test User",
-      emailVerified: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-    session: {
-      id: "sess-1",
-      userId: "user-123",
-      token: "tok-1",
-      expiresAt: new Date(Date.now() + 100000),
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-  });
-
 const createAddressUseCaseMocks = (
   overrides: Partial<AddressRoutesDependencies> = {},
 ): AddressRoutesDependencies => ({
+  authPlugin: createAuthPlugin(async () => ({
+    user: { id: "user-123" },
+    session: { id: "sess-1", userId: "user-123" },
+  })),
   listAddresses: { execute: vi.fn() },
   getDefaultAddress: { execute: vi.fn() },
   createAddress: { execute: vi.fn() },
@@ -46,8 +30,6 @@ const createAddressUseCaseMocks = (
 
 describe("Address Routes Integration (Dependency Injection)", () => {
   it("injects mock address use-case and handles GET /addresses", async () => {
-    mockAuthenticatedSession();
-
     const mockAddresses: AddressDto[] = [
       {
         id: "a0000000-0000-0000-0000-000000000001",
@@ -87,8 +69,6 @@ describe("Address Routes Integration (Dependency Injection)", () => {
   });
 
   it("injects mock address use-case and handles DELETE /addresses/:addressId", async () => {
-    mockAuthenticatedSession();
-
     const targetAddressId = "a0000000-0000-0000-0000-000000000001";
     const deps = createAddressUseCaseMocks({
       deleteAddress: { execute: vi.fn().mockResolvedValue(undefined) },
@@ -114,8 +94,6 @@ describe("Address Routes Integration (Dependency Injection)", () => {
   });
 
   it("maps AddressHasOrdersError to 409 Conflict", async () => {
-    mockAuthenticatedSession();
-
     const addressId = "a0000000-0000-0000-0000-000000000001";
     const deps = createAddressUseCaseMocks({
       deleteAddress: {
@@ -144,8 +122,6 @@ describe("Address Routes Integration (Dependency Injection)", () => {
   });
 
   it("maps address errors in the address HTTP adapter", async () => {
-    mockAuthenticatedSession();
-
     const addressId = "a0000000-0000-0000-0000-000000000001";
     const deps = createAddressUseCaseMocks({
       deleteAddress: {
@@ -174,8 +150,6 @@ describe("Address Routes Integration (Dependency Injection)", () => {
   });
 
   it("rejects PATCH /addresses/:addressId with an empty body", async () => {
-    mockAuthenticatedSession();
-
     const addressId = "a0000000-0000-0000-0000-000000000001";
     const deps = createAddressUseCaseMocks();
     const app = new Elysia({ normalize: "typebox" })
@@ -200,8 +174,6 @@ describe("Address Routes Integration (Dependency Injection)", () => {
   });
 
   it("allows PATCH /addresses/:addressId with at least one field", async () => {
-    mockAuthenticatedSession();
-
     const addressId = "a0000000-0000-0000-0000-000000000001";
     const updatedAddress: AddressDto = {
       id: addressId,
