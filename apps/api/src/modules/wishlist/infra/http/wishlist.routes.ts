@@ -55,18 +55,19 @@ export const createWishlistRoutes = (deps: WishlistRoutesDependencies) => {
     )
     .post(
       "/:productId",
-      async ({ user, params }) => {
+      async ({ user, params, set }) => {
         const entry = await deps.addToWishlist.execute({
           userId: user.id,
           productId: params.productId,
         });
+        set.status = 201;
         return { data: entry };
       },
       {
         auth: true,
         params: WishlistParamsSchema,
         response: {
-          200: WishlistAddResponseSchema,
+          201: WishlistAddResponseSchema,
           401: UnauthorizedResponseSchema,
           404: NotFoundResponseSchema,
           409: ConflictResponseSchema,
@@ -88,13 +89,13 @@ export const createWishlistRoutes = (deps: WishlistRoutesDependencies) => {
           userId: user.id,
           productId: params.productId,
         });
-        return { data: { productId: params.productId } };
+        return new Response(null, { status: 204 });
       },
       {
         auth: true,
         params: WishlistParamsSchema,
         response: {
-          200: WishlistRemoveResponseSchema,
+          204: WishlistRemoveResponseSchema,
           401: UnauthorizedResponseSchema,
           404: NotFoundResponseSchema,
           422: ValidationErrorResponseSchema,

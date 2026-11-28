@@ -11,7 +11,7 @@ import {
   AddressListResponseSchema,
   AddressParamsSchema,
   AddressResponseSchema,
-  BadRequestResponseSchema,
+  ConflictResponseSchema,
   CreateAddressBodySchema,
   InternalServerErrorResponseSchema,
   NotFoundResponseSchema,
@@ -148,16 +148,16 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
       "/:addressId",
       async ({ user, params: { addressId } }) => {
         await deps.deleteAddress.execute({ userId: user.id, addressId });
-        return { status: "deleted" as const };
+        return new Response(null, { status: 204 });
       },
       {
         auth: true,
         params: AddressParamsSchema,
         response: {
-          200: AddressDeleteResponseSchema,
-          400: BadRequestResponseSchema,
+          204: AddressDeleteResponseSchema,
           401: UnauthorizedResponseSchema,
           404: NotFoundResponseSchema,
+          409: ConflictResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {

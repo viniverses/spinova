@@ -1,6 +1,6 @@
 import { t as Type, type Static } from "elysia";
 export {
-  BadRequestResponseSchema,
+  ConflictResponseSchema,
   InternalServerErrorResponseSchema,
   NotFoundResponseSchema,
   UnauthorizedResponseSchema,
@@ -56,8 +56,8 @@ export const AddressParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const AddressDeleteResponseSchema = Type.Object({
-  status: Type.Literal("deleted"),
+export const AddressDeleteResponseSchema = Type.Void({
+  description: "Address deleted successfully.",
 });
 
 export type AddressDto = Static<typeof AddressSchema>;

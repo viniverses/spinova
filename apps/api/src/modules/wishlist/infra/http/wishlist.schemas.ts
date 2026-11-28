@@ -44,14 +44,9 @@ export const WishlistAddResponseSchema = Type.Object(
   { description: "Product added to wishlist successfully." },
 );
 
-export const WishlistRemoveResponseSchema = Type.Object(
-  {
-    data: Type.Object({
-      productId: Type.String(),
-    }),
-  },
-  { description: "Product removed from wishlist successfully." },
-);
+export const WishlistRemoveResponseSchema = Type.Void({
+  description: "Product removed from wishlist successfully.",
+});
 
 export type WishlistItemDto = Static<typeof WishlistItemSchema>;
 export type WishlistEntryDto = Static<typeof WishlistAddResponseSchema>["data"];

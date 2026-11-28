@@ -7,7 +7,7 @@ import {
 export const addressErrorMapper = createDomainErrorMapper(
   "address-error-mapper",
   [
-    { errorType: AddressHasOrdersError, status: 400 },
+    { errorType: AddressHasOrdersError, status: 409 },
     { errorType: AddressNotFoundError, status: 404 },
   ],
 );

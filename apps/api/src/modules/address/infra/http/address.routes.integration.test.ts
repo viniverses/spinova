@@ -3,7 +3,10 @@ import { Elysia } from "elysia";
 import { describe, expect, it, vi } from "vitest";
 
 import { errorHandlerPlugin } from "../../../../http/plugins/error-handler.ts";
-import { AddressNotFoundError } from "../../domain/address.errors.ts";
+import {
+  AddressHasOrdersError,
+  AddressNotFoundError,
+} from "../../domain/address.errors.ts";
 import {
   createAddressRoutes,
   type AddressRoutesDependencies,
@@ -102,12 +105,41 @@ describe("Address Routes Integration (Dependency Injection)", () => {
       }),
     );
 
-    expect(response.status).toBe(200);
-    const json = await response.json();
-    expect(json).toEqual({ status: "deleted" });
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
     expect(deps.deleteAddress.execute).toHaveBeenCalledWith({
       userId: "user-123",
       addressId: targetAddressId,
+    });
+  });
+
+  it("maps AddressHasOrdersError to 409 Conflict", async () => {
+    mockAuthenticatedSession();
+
+    const addressId = "a0000000-0000-0000-0000-000000000001";
+    const deps = createAddressUseCaseMocks({
+      deleteAddress: {
+        execute: vi.fn().mockRejectedValue(new AddressHasOrdersError(addressId)),
+      },
+    });
+    const app = new Elysia({ normalize: "typebox" })
+      .use(errorHandlerPlugin)
+      .use(createAddressRoutes(deps));
+
+    const response = await app.handle(
+      new Request(`http://localhost/addresses/${addressId}`, {
+        method: "DELETE",
+        headers: { authorization: "Bearer valid-token" },
+      }),
+    );
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: {
+        code: "ADDRESS_HAS_ORDERS",
+        message: "Cannot delete address linked to orders.",
+        details: { addressId },
+      },
     });
   });
 
