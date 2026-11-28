@@ -1,11 +1,15 @@
 import { t as Type, type Static } from "elysia";
 
+import { AddressBaseSchema } from "../../../../http/schemas/address.schemas.ts";
 import {
   DateTimeStringSchema,
-  NullableStringSchema,
   PaginationSchema,
 } from "../../../../http/schemas/common.schemas.ts";
 import { MoneySchema } from "../../../../http/schemas/money.schemas.ts";
+import {
+  OrderStatusSchema,
+  type OrderStatus,
+} from "../../../../http/schemas/order.schemas.ts";
 import {
   ProductFormatSchema,
   ProductImageSchema,
@@ -26,32 +30,11 @@ export {
   ConflictResponseSchema,
   InternalServerErrorResponseSchema,
   NotFoundResponseSchema,
+  OrderStatusSchema,
   UnauthorizedResponseSchema,
   ValidationErrorResponseSchema,
+  type OrderStatus,
 };
-
-export const OrderStatusSchema = Type.Union([
-  Type.Literal("pending"),
-  Type.Literal("paid"),
-  Type.Literal("processing"),
-  Type.Literal("shipped"),
-  Type.Literal("delivered"),
-  Type.Literal("cancelled"),
-  Type.Literal("refunded"),
-]);
-
-export const OrderAddressSchema = Type.Object({
-  id: Type.String({ format: "uuid" }),
-  label: Type.String(),
-  street: Type.String(),
-  number: Type.String(),
-  complement: NullableStringSchema,
-  neighborhood: NullableStringSchema,
-  city: Type.String(),
-  state: Type.String(),
-  zipCode: Type.String(),
-  country: Type.String(),
-});
 
 export const OrderItemProductSchema = Type.Object({
   id: Type.String({ format: "uuid" }),
@@ -79,7 +62,7 @@ export const OrderDetailSchema = Type.Object({
   createdAt: DateTimeStringSchema,
   itemsCount: Type.Integer({ minimum: 0 }),
   items: Type.Array(OrderItemSchema),
-  address: OrderAddressSchema,
+  address: AddressBaseSchema,
 });
 
 export type OrderDetail = Static<typeof OrderDetailSchema>;
@@ -128,7 +111,6 @@ export const OrderParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export type OrderStatus = Static<typeof OrderStatusSchema>;
 export type OrderDetailDto = OrderDetail;
 export type PaginatedOrdersDto = Static<typeof OrderListResponseSchema>;
 export type OrderParams = Static<typeof OrderParamsSchema>;

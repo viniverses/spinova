@@ -1,4 +1,8 @@
 import { t as Type, type Static } from "elysia";
+import {
+  AddressSchema,
+  type AddressDto,
+} from "../../../../http/schemas/address.schemas.ts";
 export {
   ConflictResponseSchema,
   InternalServerErrorResponseSchema,
@@ -7,19 +11,7 @@ export {
   ValidationErrorResponseSchema,
 } from "../../../../http/schemas/error.schemas.ts";
 
-export const AddressSchema = Type.Object({
-  id: Type.String({ format: "uuid" }),
-  label: Type.String(),
-  street: Type.String(),
-  number: Type.String(),
-  complement: Type.Nullable(Type.String()),
-  neighborhood: Type.Nullable(Type.String()),
-  city: Type.String(),
-  state: Type.String(),
-  zipCode: Type.String(),
-  country: Type.String(),
-  isDefault: Type.Boolean(),
-});
+export { AddressSchema, type AddressDto };
 
 export const AddressResponseSchema = Type.Object({
   data: AddressSchema,
@@ -60,7 +52,6 @@ export const AddressDeleteResponseSchema = Type.Void({
   description: "Address deleted successfully.",
 });
 
-export type AddressDto = Static<typeof AddressSchema>;
 export type CreateAddressInput = Static<typeof CreateAddressBodySchema>;
 export type UpdateAddressInput = Static<typeof UpdateAddressBodySchema>;
 export type AddressParams = Static<typeof AddressParamsSchema>;

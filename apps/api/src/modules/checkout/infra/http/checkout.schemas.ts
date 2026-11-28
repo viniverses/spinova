@@ -2,6 +2,7 @@ import { t as Type, type Static } from "elysia";
 
 import { DateTimeStringSchema } from "../../../../http/schemas/common.schemas.ts";
 import { MoneySchema } from "../../../../http/schemas/money.schemas.ts";
+import { OrderStatusSchema } from "../../../../http/schemas/order.schemas.ts";
 import {
   createErrorResponseSchema,
   InternalServerErrorResponseSchema,
@@ -9,16 +10,6 @@ import {
 } from "../../../../http/schemas/error.schemas.ts";
 
 export { InternalServerErrorResponseSchema, UnauthorizedResponseSchema };
-
-export const OrderStatusSchema = Type.Union([
-  Type.Literal("pending"),
-  Type.Literal("paid"),
-  Type.Literal("processing"),
-  Type.Literal("shipped"),
-  Type.Literal("delivered"),
-  Type.Literal("cancelled"),
-  Type.Literal("refunded"),
-]);
 
 export const CompletedOrderSchema = Type.Object({
   id: Type.String({ format: "uuid" }),
