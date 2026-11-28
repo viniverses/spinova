@@ -30,8 +30,6 @@ export const CartSchema = Type.Object({
 
 export const CartResponseSchema = Type.Object({ data: CartSchema });
 
-export const CartItemResponseSchema = Type.Object({ data: CartItemSchema });
-
 export const CartItemParamsSchema = Type.Object(
   {
     productId: Type.String({

@@ -62,8 +62,6 @@ export const AddressDeleteResponseSchema = Type.Void({
 
 export type AddressDto = Static<typeof AddressSchema>;
 export type CreateAddressInput = Static<typeof CreateAddressBodySchema>;
-export type CreateAddressInputDto = CreateAddressInput;
 export type UpdateAddressInput = Static<typeof UpdateAddressBodySchema>;
-export type UpdateAddressInputDto = UpdateAddressInput;
 export type AddressParams = Static<typeof AddressParamsSchema>;
 export type AddressDeleteResponse = Static<typeof AddressDeleteResponseSchema>;

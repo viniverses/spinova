@@ -7,15 +7,15 @@ import {
   InvalidCartError,
   InvalidCartQuantityError,
 } from "../cart.errors.ts";
-import { CartEntity, CartItemEntity } from "./index.ts";
+import { Cart, CartItemEntity } from "./index.ts";
 
 const createMockProduct = (overrides?: Partial<CartProduct>): CartProduct => ({
   id: "prod-1", price: "150.00", ...overrides,
 });
 
-describe("CartEntity & CartItemEntity", () => {
+describe("Cart & CartItemEntity", () => {
   it("creates empty cart entity", () => {
-    const empty = CartEntity.empty();
+    const empty = Cart.empty();
     expect(empty.id).toBeNull();
     expect(empty.items).toHaveLength(0);
     expect(empty.totalQuantity).toBe(0);
@@ -34,7 +34,7 @@ describe("CartEntity & CartItemEntity", () => {
     expect(item1.subtotalInCents).toBe(25980);
     expect(item2.subtotalInCents).toBe(15015);
 
-    const cart = new CartEntity("cart-123", [item1, item2]);
+    const cart = new Cart("cart-123", [item1, item2]);
 
     expect(cart.id).toBe("cart-123");
     expect(cart.totalQuantity).toBe(5);
@@ -49,7 +49,7 @@ describe("CartEntity & CartItemEntity", () => {
   });
 
   it("owns add, change, and remove operations", () => {
-    const cart = CartEntity.empty();
+    const cart = Cart.empty();
     const product = createMockProduct();
 
     cart.addItem(product, 5);
@@ -69,12 +69,12 @@ describe("CartEntity & CartItemEntity", () => {
     expect(() => new CartItemEntity("item-1", 0, product)).toThrow(
       InvalidCartQuantityError,
     );
-    expect(() => new CartEntity("cart-1", [
+    expect(() => new Cart("cart-1", [
       new CartItemEntity("item-1", 1, product),
       new CartItemEntity("item-2", 1, product),
     ])).toThrow(InvalidCartError);
 
-    const cart = new CartEntity("cart-1", [
+    const cart = new Cart("cart-1", [
       new CartItemEntity("item-1", 5, product),
     ]);
     expect(() => cart.changeQuantity(product.id, 100, 100)).toThrow(

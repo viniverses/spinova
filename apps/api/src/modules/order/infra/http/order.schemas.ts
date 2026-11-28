@@ -4,7 +4,6 @@ import {
   DateTimeStringSchema,
   NullableStringSchema,
   PaginationSchema,
-  type PaginationDto,
 } from "../../../../http/schemas/common.schemas.ts";
 import { MoneySchema } from "../../../../http/schemas/money.schemas.ts";
 import {
@@ -127,6 +126,5 @@ export const OrderParamsSchema = Type.Object(
 
 export type OrderStatus = Static<typeof OrderStatusSchema>;
 export type OrderDetailDto = OrderDetail;
-export type PaginationMetaDto = Static<typeof PaginationSchema>;
 export type PaginatedOrdersDto = Static<typeof OrderListResponseSchema>;
 export type OrderParams = Static<typeof OrderParamsSchema>;

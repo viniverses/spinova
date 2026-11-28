@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { Elysia } from "elysia";
 
-import { BadRequestError } from "../errors/index.ts";
+import { UnauthorizedError } from "../errors/index.ts";
 import { RepositoryError } from "../../database/errors/repository.ts";
 import { errorHandlerPlugin } from "./error-handler.ts";
 
 describe("errorHandlerPlugin", () => {
-  it("handles HttpError (BadRequestError -> 400)", async () => {
+  it("handles HttpError (UnauthorizedError -> 401)", async () => {
     const app = new Elysia().use(errorHandlerPlugin).get("/test", () => {
-      throw new BadRequestError({ message: "Invalid payload" });
+      throw new UnauthorizedError({ message: "Authentication required" });
     });
 
     const res = await app.handle(new Request("http://localhost/test"));
@@ -16,9 +16,9 @@ describe("errorHandlerPlugin", () => {
       error: { code: string; message: string; details?: unknown };
     };
 
-    expect(res.status).toBe(400);
-    expect(body.error.code).toBe("BAD_REQUEST");
-    expect(body.error.message).toBe("Invalid payload");
+    expect(res.status).toBe(401);
+    expect(body.error.code).toBe("UNAUTHORIZED");
+    expect(body.error.message).toBe("Authentication required");
   });
 
   it("handles InfraError (RepositoryError -> 500)", async () => {

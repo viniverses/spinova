@@ -138,5 +138,3 @@ export class Cart {
     return this.subtotalMoney.toDecimal();
   }
 }
-
-export { Cart as CartEntity };

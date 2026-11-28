@@ -9,18 +9,6 @@ export class ProductNotFoundError extends DomainError {
     this.productId = productId;
   }
 }
-export class InsufficientStockError extends DomainError {
-  public readonly code = "INSUFFICIENT_STOCK";
-  public readonly productId: string;
-
-  constructor(
-    productId: string,
-    message = "The requested quantity is not available.",
-  ) {
-    super(message, { details: { productId } });
-    this.productId = productId;
-  }
-}
 
 export type ProductFilterErrorCode =
   | "EMPTY_SEARCH"
