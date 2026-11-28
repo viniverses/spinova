@@ -46,6 +46,7 @@ export const CreateAddressBodySchema = Type.Object(
 
 export const UpdateAddressBodySchema = Type.Partial(CreateAddressBodySchema, {
   additionalProperties: false,
+  minProperties: 1,
 });
 
 export const AddressParamsSchema = Type.Object(
