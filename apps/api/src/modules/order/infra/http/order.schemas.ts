@@ -17,6 +17,10 @@ import {
   UnauthorizedResponseSchema,
   ValidationErrorResponseSchema,
 } from "../../../../http/schemas/error.schemas.ts";
+import {
+  DEFAULT_ORDER_PAGE_SIZE,
+  MAX_ORDER_PAGE_SIZE,
+} from "../../application/use-cases/list-orders.use-case.ts";
 
 export {
   ConflictResponseSchema,
@@ -94,9 +98,9 @@ export const OrderListQuerySchema = Type.Object(
     pageSize: Type.Optional(
       Type.Integer({
         minimum: 1,
-        maximum: 50,
-        default: 20,
-        description: "Number of orders per page, from 1 to 50.",
+        maximum: MAX_ORDER_PAGE_SIZE,
+        default: DEFAULT_ORDER_PAGE_SIZE,
+        description: `Number of orders per page, from 1 to ${MAX_ORDER_PAGE_SIZE}.`,
       }),
     ),
   },

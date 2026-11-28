@@ -4,7 +4,11 @@ import type {
   IOrderRepository,
   OrderPage,
 } from "../../domain/repositories/order.repository.interface.ts";
-import { ListOrdersUseCase } from "./list-orders.use-case.ts";
+import {
+  DEFAULT_ORDER_PAGE_SIZE,
+  ListOrdersUseCase,
+  MAX_ORDER_PAGE_SIZE,
+} from "./list-orders.use-case.ts";
 
 class InMemoryOrderRepository implements IOrderRepository {
   public lastPageRequested?: number;
@@ -42,9 +46,9 @@ describe("ListOrdersUseCase", () => {
     const result = await useCase.execute({ userId: "user-1" });
 
     expect(repository.lastPageRequested).toBe(1);
-    expect(repository.lastPageSizeRequested).toBe(20);
+    expect(repository.lastPageSizeRequested).toBe(DEFAULT_ORDER_PAGE_SIZE);
     expect(result.pagination.page).toBe(1);
-    expect(result.pagination.pageSize).toBe(20);
+    expect(result.pagination.pageSize).toBe(DEFAULT_ORDER_PAGE_SIZE);
   });
 
   it("clamps pagination values within valid limits", async () => {
@@ -54,6 +58,6 @@ describe("ListOrdersUseCase", () => {
     await useCase.execute({ userId: "user-1", page: -5, pageSize: 200 });
 
     expect(repository.lastPageRequested).toBe(1);
-    expect(repository.lastPageSizeRequested).toBe(100);
+    expect(repository.lastPageSizeRequested).toBe(MAX_ORDER_PAGE_SIZE);
   });
 });
