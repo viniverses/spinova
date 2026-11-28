@@ -57,8 +57,9 @@ describe("Product Routes Integration (Dependency Injection)", () => {
   });
 
   it("handles GET /products/:id when product exists", async () => {
+    const productId = "550e8400-e29b-41d4-a716-446655440000";
     const mockProduct = {
-      id: "prod-1",
+      id: productId,
       albumId: "album-1",
       title: "Test Vinyl",
       artist: { id: "art-1", name: "Artist", slug: "artist" },
@@ -93,16 +94,17 @@ describe("Product Routes Integration (Dependency Injection)", () => {
       .use(createProductRoutes({ productRepository: mockRepo }));
 
     const response = await app.handle(
-      new Request("http://localhost/products/prod-1"),
+      new Request(`http://localhost/products/${productId}`),
     );
 
     expect(response.status).toBe(200);
     const json = await response.json();
     expect(json).toEqual({ data: mockProduct });
-    expect(mockRepo.findById).toHaveBeenCalledWith("prod-1");
+    expect(mockRepo.findById).toHaveBeenCalledWith(productId);
   });
 
   it("returns 404 when product is not found", async () => {
+    const missingProductId = "550e8400-e29b-41d4-a716-446655440001";
     const mockRepo: IProductRepository = {
       list: vi.fn(),
       findById: vi.fn().mockResolvedValue(null),
@@ -113,11 +115,32 @@ describe("Product Routes Integration (Dependency Injection)", () => {
       .use(createProductRoutes({ productRepository: mockRepo }));
 
     const response = await app.handle(
-      new Request("http://localhost/products/non-existent"),
+      new Request(`http://localhost/products/${missingProductId}`),
     );
 
     expect(response.status).toBe(404);
     const json = await response.json();
     expect(json.error.code).toBe("PRODUCT_NOT_FOUND");
+    expect(mockRepo.findById).toHaveBeenCalledWith(missingProductId);
+  });
+
+  it("returns 422 when product id is not a valid UUID", async () => {
+    const mockRepo: IProductRepository = {
+      list: vi.fn(),
+      findById: vi.fn(),
+    };
+
+    const app = new Elysia({ normalize: "typebox" })
+      .use(errorHandlerPlugin)
+      .use(createProductRoutes({ productRepository: mockRepo }));
+
+    const response = await app.handle(
+      new Request("http://localhost/products/not-a-uuid"),
+    );
+
+    expect(response.status).toBe(422);
+    const json = await response.json();
+    expect(json.error.code).toBe("VALIDATION_ERROR");
+    expect(mockRepo.findById).not.toHaveBeenCalled();
   });
 });

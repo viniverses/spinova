@@ -153,10 +153,9 @@ export type ProductListQuery = Static<typeof ProductListQuerySchema>;
 export const ProductParamsSchema = Type.Object(
   {
     id: Type.String({
-      minLength: 1,
-      maxLength: 255,
+      format: "uuid",
       description: "Product identifier.",
-      examples: ["w1"],
+      examples: ["550e8400-e29b-41d4-a716-446655440000"],
     }),
   },
   { additionalProperties: false },
