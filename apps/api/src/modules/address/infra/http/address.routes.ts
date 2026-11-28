@@ -1,12 +1,11 @@
 import { betterAuthPlugin } from "../../../../http/plugins/better-auth.ts";
 import { Elysia } from "elysia";
 
-import { CreateAddressUseCase } from "../../application/use-cases/create-address.use-case.ts";
-import { DeleteAddressUseCase } from "../../application/use-cases/delete-address.use-case.ts";
-import { GetDefaultAddressUseCase } from "../../application/use-cases/get-default-address.use-case.ts";
-import { ListAddressesUseCase } from "../../application/use-cases/list-addresses.use-case.ts";
-import { UpdateAddressUseCase } from "../../application/use-cases/update-address.use-case.ts";
-import type { AddressOrderLookup } from "../../application/ports/address-order-lookup.interface.ts";
+import type { CreateAddress } from "../../application/use-cases/create-address.use-case.ts";
+import type { DeleteAddress } from "../../application/use-cases/delete-address.use-case.ts";
+import type { GetDefaultAddress } from "../../application/use-cases/get-default-address.use-case.ts";
+import type { ListAddresses } from "../../application/use-cases/list-addresses.use-case.ts";
+import type { UpdateAddress } from "../../application/use-cases/update-address.use-case.ts";
 import {
   AddressDeleteResponseSchema,
   AddressListResponseSchema,
@@ -20,26 +19,17 @@ import {
   UpdateAddressBodySchema,
   ValidationErrorResponseSchema,
 } from "./address.schemas.ts";
-import type { IAddressRepository } from "../../domain/repositories/address.repository.interface.ts";
 import { addressErrorMapper } from "./address.error-mapper.ts";
 
 export interface AddressRoutesDependencies {
-  addressRepository: IAddressRepository;
-  addressOrderLookup: AddressOrderLookup;
+  listAddresses: ListAddresses;
+  getDefaultAddress: GetDefaultAddress;
+  createAddress: CreateAddress;
+  updateAddress: UpdateAddress;
+  deleteAddress: DeleteAddress;
 }
 
 export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
-  const listAddressesUseCase = new ListAddressesUseCase(deps.addressRepository);
-  const getDefaultAddressUseCase = new GetDefaultAddressUseCase(
-    deps.addressRepository,
-  );
-  const createAddressUseCase = new CreateAddressUseCase(deps.addressRepository);
-  const updateAddressUseCase = new UpdateAddressUseCase(deps.addressRepository);
-  const deleteAddressUseCase = new DeleteAddressUseCase(
-    deps.addressRepository,
-    deps.addressOrderLookup,
-  );
-
   return new Elysia({
     prefix: "/addresses",
     name: "address-routes",
@@ -50,7 +40,7 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
     .get(
       "/",
       async ({ user }) => {
-        const addresses = await listAddressesUseCase.execute({
+        const addresses = await deps.listAddresses.execute({
           userId: user.id,
         });
         return { data: addresses };
@@ -74,7 +64,7 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
     .get(
       "/default",
       async ({ user }) => {
-        const address = await getDefaultAddressUseCase.execute({
+        const address = await deps.getDefaultAddress.execute({
           userId: user.id,
         });
         return { data: address };
@@ -99,7 +89,7 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
     .post(
       "/",
       async ({ user, body, set }) => {
-        const address = await createAddressUseCase.execute({
+        const address = await deps.createAddress.execute({
           userId: user.id,
           data: body,
         });
@@ -127,7 +117,7 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
     .patch(
       "/:addressId",
       async ({ user, params: { addressId }, body }) => {
-        const address = await updateAddressUseCase.execute({
+        const address = await deps.updateAddress.execute({
           userId: user.id,
           addressId,
           data: body,
@@ -157,7 +147,7 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
     .delete(
       "/:addressId",
       async ({ user, params: { addressId } }) => {
-        await deleteAddressUseCase.execute({ userId: user.id, addressId });
+        await deps.deleteAddress.execute({ userId: user.id, addressId });
         return { status: "deleted" as const };
       },
       {

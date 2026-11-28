@@ -2,11 +2,22 @@ import { Elysia } from "elysia";
 import { describe, expect, it, vi } from "vitest";
 
 import { errorHandlerPlugin } from "../../../../http/plugins/error-handler.ts";
-import type { IProductRepository } from "../../domain/repositories/product.repository.interface.ts";
-import { createProductRoutes } from "./product.routes.ts";
+import { ProductNotFoundError } from "../../domain/product.errors.ts";
+import {
+  createProductRoutes,
+  type ProductRoutesDependencies,
+} from "./product.routes.ts";
+
+const createProductUseCaseMocks = (
+  overrides: Partial<ProductRoutesDependencies> = {},
+): ProductRoutesDependencies => ({
+  listProducts: { execute: vi.fn() },
+  findProductById: { execute: vi.fn() },
+  ...overrides,
+});
 
 describe("Product Routes Integration (Dependency Injection)", () => {
-  it("injects mock product repository and handles GET /products", async () => {
+  it("injects mock product use-case and handles GET /products", async () => {
     const mockListResult = {
       items: [
         {
@@ -36,14 +47,13 @@ describe("Product Routes Integration (Dependency Injection)", () => {
       },
     };
 
-    const mockRepo: IProductRepository = {
-      list: vi.fn().mockResolvedValue(mockListResult),
-      findById: vi.fn(),
-    };
+    const deps = createProductUseCaseMocks({
+      listProducts: { execute: vi.fn().mockResolvedValue(mockListResult) },
+    });
 
     const app = new Elysia({ normalize: "typebox" })
       .use(errorHandlerPlugin)
-      .use(createProductRoutes({ productRepository: mockRepo }));
+      .use(createProductRoutes(deps));
 
     const response = await app.handle(new Request("http://localhost/products"));
 
@@ -53,7 +63,7 @@ describe("Product Routes Integration (Dependency Injection)", () => {
       data: mockListResult.items,
       pagination: mockListResult.pagination,
     });
-    expect(mockRepo.list).toHaveBeenCalled();
+    expect(deps.listProducts.execute).toHaveBeenCalled();
   });
 
   it("handles GET /products/:id when product exists", async () => {
@@ -84,14 +94,13 @@ describe("Product Routes Integration (Dependency Injection)", () => {
       createdAt: "2024-01-01T00:00:00.000Z",
     };
 
-    const mockRepo: IProductRepository = {
-      list: vi.fn(),
-      findById: vi.fn().mockResolvedValue(mockProduct),
-    };
+    const deps = createProductUseCaseMocks({
+      findProductById: { execute: vi.fn().mockResolvedValue(mockProduct) },
+    });
 
     const app = new Elysia({ normalize: "typebox" })
       .use(errorHandlerPlugin)
-      .use(createProductRoutes({ productRepository: mockRepo }));
+      .use(createProductRoutes(deps));
 
     const response = await app.handle(
       new Request(`http://localhost/products/${productId}`),
@@ -100,19 +109,24 @@ describe("Product Routes Integration (Dependency Injection)", () => {
     expect(response.status).toBe(200);
     const json = await response.json();
     expect(json).toEqual({ data: mockProduct });
-    expect(mockRepo.findById).toHaveBeenCalledWith(productId);
+    expect(deps.findProductById.execute).toHaveBeenCalledWith({
+      id: productId,
+    });
   });
 
   it("returns 404 when product is not found", async () => {
     const missingProductId = "550e8400-e29b-41d4-a716-446655440001";
-    const mockRepo: IProductRepository = {
-      list: vi.fn(),
-      findById: vi.fn().mockResolvedValue(null),
-    };
+    const deps = createProductUseCaseMocks({
+      findProductById: {
+        execute: vi
+          .fn()
+          .mockRejectedValue(new ProductNotFoundError(missingProductId)),
+      },
+    });
 
     const app = new Elysia({ normalize: "typebox" })
       .use(errorHandlerPlugin)
-      .use(createProductRoutes({ productRepository: mockRepo }));
+      .use(createProductRoutes(deps));
 
     const response = await app.handle(
       new Request(`http://localhost/products/${missingProductId}`),
@@ -121,18 +135,17 @@ describe("Product Routes Integration (Dependency Injection)", () => {
     expect(response.status).toBe(404);
     const json = await response.json();
     expect(json.error.code).toBe("PRODUCT_NOT_FOUND");
-    expect(mockRepo.findById).toHaveBeenCalledWith(missingProductId);
+    expect(deps.findProductById.execute).toHaveBeenCalledWith({
+      id: missingProductId,
+    });
   });
 
   it("returns 422 when product id is not a valid UUID", async () => {
-    const mockRepo: IProductRepository = {
-      list: vi.fn(),
-      findById: vi.fn(),
-    };
+    const deps = createProductUseCaseMocks();
 
     const app = new Elysia({ normalize: "typebox" })
       .use(errorHandlerPlugin)
-      .use(createProductRoutes({ productRepository: mockRepo }));
+      .use(createProductRoutes(deps));
 
     const response = await app.handle(
       new Request("http://localhost/products/not-a-uuid"),
@@ -141,6 +154,6 @@ describe("Product Routes Integration (Dependency Injection)", () => {
     expect(response.status).toBe(422);
     const json = await response.json();
     expect(json.error.code).toBe("VALIDATION_ERROR");
-    expect(mockRepo.findById).not.toHaveBeenCalled();
+    expect(deps.findProductById.execute).not.toHaveBeenCalled();
   });
 });

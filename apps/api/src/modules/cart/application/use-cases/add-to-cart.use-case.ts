@@ -10,7 +10,11 @@ export type AddToCartInput = {
   productId: string;
 };
 
-export class AddToCartUseCase {
+export interface AddToCart {
+  execute(input: AddToCartInput): Promise<void>;
+}
+
+export class AddToCartUseCase implements AddToCart {
   constructor(
     private readonly cartRepository: ICartRepository,
     private readonly productStockReader: ProductStockReader,

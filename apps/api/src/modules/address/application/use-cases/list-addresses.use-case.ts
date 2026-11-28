@@ -5,7 +5,11 @@ export type ListAddressesInput = {
   userId: string;
 };
 
-export class ListAddressesUseCase {
+export interface ListAddresses {
+  execute(input: ListAddressesInput): Promise<Address[]>;
+}
+
+export class ListAddressesUseCase implements ListAddresses {
   constructor(private readonly addressRepository: IAddressRepository) {}
 
   async execute(input: ListAddressesInput): Promise<Address[]> {

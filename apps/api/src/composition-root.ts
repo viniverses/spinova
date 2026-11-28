@@ -1,10 +1,22 @@
 import { auth } from "@spinova/auth";
 
 import { createApp } from "./app.ts";
-import { createAddressRoutes } from "./modules/address/index.ts";
+import {
+  CreateAddressUseCase,
+  DeleteAddressUseCase,
+  GetDefaultAddressUseCase,
+  ListAddressesUseCase,
+  UpdateAddressUseCase,
+  createAddressRoutes,
+} from "./modules/address/index.ts";
 import { DrizzleAddressOrderLookup } from "./modules/address/infra/readers/drizzle-address-order.lookup.ts";
 import { DrizzleAddressRepository } from "./modules/address/infra/repositories/drizzle-address.repository.ts";
-import { createCartRoutes } from "./modules/cart/index.ts";
+import {
+  AddToCartUseCase,
+  GetCartUseCase,
+  UpdateCartQuantityUseCase,
+  createCartRoutes,
+} from "./modules/cart/index.ts";
 import { DrizzleCartRepository } from "./modules/cart/infra/repositories/drizzle-cart.repository.ts";
 import { DrizzleCartReader } from "./modules/cart/infra/readers/drizzle-cart.reader.ts";
 import { DrizzleCartCheckoutStore } from "./modules/cart/infra/transaction/drizzle-cart-checkout.store.ts";
@@ -15,16 +27,29 @@ import {
   type CheckoutTransactionContext,
 } from "./modules/checkout/index.ts";
 import { DrizzleCheckoutTransaction } from "./modules/checkout/infra/transaction/drizzle-checkout-transaction.ts";
-import { createOrderRoutes } from "./modules/order/index.ts";
+import {
+  FindOrderByIdUseCase,
+  ListOrdersUseCase,
+  createOrderRoutes,
+} from "./modules/order/index.ts";
 import { DrizzleOrderRepository } from "./modules/order/infra/repositories/drizzle-order.repository.ts";
 import { DrizzleOrderWriter } from "./modules/order/infra/transaction/drizzle-order.writer.ts";
 import { DrizzleInventoryReservation } from "./modules/inventory/infra/transaction/drizzle-inventory.reservation.ts";
 import { DrizzleDeliveryAddressReader } from "./modules/address/infra/readers/drizzle-delivery-address.reader.ts";
 import type { DatabaseTransaction } from "./database/transaction.ts";
 import { DefaultPricingPolicy } from "./modules/pricing/index.ts";
-import { createProductRoutes } from "./modules/catalog/index.ts";
+import {
+  FindProductByIdUseCase,
+  ListProductsUseCase,
+  createProductRoutes,
+} from "./modules/catalog/index.ts";
 import { DrizzleProductRepository } from "./modules/catalog/infra/repositories/drizzle-product.repository.ts";
-import { createWishlistRoutes } from "./modules/wishlist/index.ts";
+import {
+  AddToWishlistUseCase,
+  GetWishlistUseCase,
+  RemoveFromWishlistUseCase,
+  createWishlistRoutes,
+} from "./modules/wishlist/index.ts";
 import { DrizzleWishlistRepository } from "./modules/wishlist/infra/repositories/drizzle-wishlist.repository.ts";
 
 export const createCheckoutContext = (tx: DatabaseTransaction): CheckoutTransactionContext => {
@@ -53,29 +78,66 @@ export const createRouteModules = () => {
   const addressOrderLookup = new DrizzleAddressOrderLookup();
   const pricingCalculator = new DefaultPricingPolicy();
   const checkoutTransaction = new DrizzleCheckoutTransaction(createCheckoutContext);
+
+  const listProducts = new ListProductsUseCase(productRepository);
+  const findProductById = new FindProductByIdUseCase(productRepository);
+
+  const getWishlist = new GetWishlistUseCase(wishlistRepository);
+  const addToWishlist = new AddToWishlistUseCase(wishlistRepository);
+  const removeFromWishlist = new RemoveFromWishlistUseCase(wishlistRepository);
+
+  const getCart = new GetCartUseCase(cartReader, pricingCalculator);
+  const addToCart = new AddToCartUseCase(cartRepository, productStockReader);
+  const updateCartQuantity = new UpdateCartQuantityUseCase(
+    cartRepository,
+    productStockReader,
+  );
+
+  const listOrders = new ListOrdersUseCase(orderRepository);
+  const findOrderById = new FindOrderByIdUseCase(orderRepository);
+
   const checkoutCart = new CheckoutCartUseCase(
     checkoutTransaction,
     pricingCalculator,
   );
 
+  const listAddresses = new ListAddressesUseCase(addressRepository);
+  const getDefaultAddress = new GetDefaultAddressUseCase(addressRepository);
+  const createAddress = new CreateAddressUseCase(addressRepository);
+  const updateAddress = new UpdateAddressUseCase(addressRepository);
+  const deleteAddress = new DeleteAddressUseCase(
+    addressRepository,
+    addressOrderLookup,
+  );
+
   return {
-    productRoutes: createProductRoutes({ productRepository }),
-    wishlistRoutes: createWishlistRoutes({ wishlistRepository }),
+    productRoutes: createProductRoutes({
+      listProducts,
+      findProductById,
+    }),
+    wishlistRoutes: createWishlistRoutes({
+      getWishlist,
+      addToWishlist,
+      removeFromWishlist,
+    }),
     cartRoutes: createCartRoutes({
-      cartRepository,
-      cartReader,
-      productStockReader,
-      pricingCalculator,
+      getCart,
+      addToCart,
+      updateCartQuantity,
     }),
     orderRoutes: createOrderRoutes({
-      orderRepository,
+      listOrders,
+      findOrderById,
     }),
     checkoutRoutes: createCheckoutRoutes({
       checkoutCart,
     }),
     addressRoutes: createAddressRoutes({
-      addressRepository,
-      addressOrderLookup,
+      listAddresses,
+      getDefaultAddress,
+      createAddress,
+      updateAddress,
+      deleteAddress,
     }),
   };
 };

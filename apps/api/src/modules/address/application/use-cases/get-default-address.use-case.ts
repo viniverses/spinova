@@ -6,7 +6,11 @@ export type GetDefaultAddressInput = {
   userId: string;
 };
 
-export class GetDefaultAddressUseCase {
+export interface GetDefaultAddress {
+  execute(input: GetDefaultAddressInput): Promise<Address>;
+}
+
+export class GetDefaultAddressUseCase implements GetDefaultAddress {
   constructor(private readonly addressRepository: IAddressRepository) {}
 
   async execute(input: GetDefaultAddressInput): Promise<Address> {

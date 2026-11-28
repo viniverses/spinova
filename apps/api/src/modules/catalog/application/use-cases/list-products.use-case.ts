@@ -5,7 +5,11 @@ import {
   type ProductListInput,
 } from "../product-list-filters.ts";
 
-export class ListProductsUseCase {
+export interface ListProducts {
+  execute(input: ProductListInput): Promise<ProductCatalogPage>;
+}
+
+export class ListProductsUseCase implements ListProducts {
   constructor(private readonly productRepository: IProductRepository) {}
 
   async execute(input: ProductListInput): Promise<ProductCatalogPage> {

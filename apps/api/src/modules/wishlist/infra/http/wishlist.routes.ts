@@ -1,10 +1,9 @@
 import { betterAuthPlugin } from "../../../../http/plugins/better-auth.ts";
 import { Elysia } from "elysia";
 
-import { AddToWishlistUseCase } from "../../application/use-cases/add-to-wishlist.use-case.ts";
-import { GetWishlistUseCase } from "../../application/use-cases/get-wishlist.use-case.ts";
-import { RemoveFromWishlistUseCase } from "../../application/use-cases/remove-from-wishlist.use-case.ts";
-import type { IWishlistRepository } from "../../application/ports/wishlist.repository.interface.ts";
+import type { AddToWishlist } from "../../application/use-cases/add-to-wishlist.use-case.ts";
+import type { GetWishlist } from "../../application/use-cases/get-wishlist.use-case.ts";
+import type { RemoveFromWishlist } from "../../application/use-cases/remove-from-wishlist.use-case.ts";
 import { wishlistErrorMapper } from "./wishlist.error-mapper.ts";
 import {
   ConflictResponseSchema,
@@ -19,18 +18,12 @@ import {
 } from "./wishlist.schemas.ts";
 
 export interface WishlistRoutesDependencies {
-  wishlistRepository: IWishlistRepository;
+  getWishlist: GetWishlist;
+  addToWishlist: AddToWishlist;
+  removeFromWishlist: RemoveFromWishlist;
 }
 
 export const createWishlistRoutes = (deps: WishlistRoutesDependencies) => {
-  const getWishlistUseCase = new GetWishlistUseCase(deps.wishlistRepository);
-  const addToWishlistUseCase = new AddToWishlistUseCase(
-    deps.wishlistRepository,
-  );
-  const removeFromWishlistUseCase = new RemoveFromWishlistUseCase(
-    deps.wishlistRepository,
-  );
-
   return new Elysia({
     prefix: "/wishlist",
     name: "wishlist-routes",
@@ -41,7 +34,7 @@ export const createWishlistRoutes = (deps: WishlistRoutesDependencies) => {
     .get(
       "/",
       async ({ user }) => {
-        const items = await getWishlistUseCase.execute({ userId: user.id });
+        const items = await deps.getWishlist.execute({ userId: user.id });
         return { data: items };
       },
       {
@@ -63,7 +56,7 @@ export const createWishlistRoutes = (deps: WishlistRoutesDependencies) => {
     .post(
       "/:productId",
       async ({ user, params }) => {
-        const entry = await addToWishlistUseCase.execute({
+        const entry = await deps.addToWishlist.execute({
           userId: user.id,
           productId: params.productId,
         });
@@ -91,7 +84,7 @@ export const createWishlistRoutes = (deps: WishlistRoutesDependencies) => {
     .delete(
       "/:productId",
       async ({ user, params }) => {
-        await removeFromWishlistUseCase.execute({
+        await deps.removeFromWishlist.execute({
           userId: user.id,
           productId: params.productId,
         });

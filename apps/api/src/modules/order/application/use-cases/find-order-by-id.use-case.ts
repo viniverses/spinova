@@ -7,7 +7,11 @@ export interface FindOrderByIdInput {
   orderId: string;
 }
 
-export class FindOrderByIdUseCase {
+export interface FindOrderById {
+  execute(input: FindOrderByIdInput): Promise<Order>;
+}
+
+export class FindOrderByIdUseCase implements FindOrderById {
   private readonly orderRepository: IOrderRepository;
 
   constructor(orderRepository: IOrderRepository) {

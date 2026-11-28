@@ -5,7 +5,11 @@ export type GetWishlistInput = {
   userId: string;
 };
 
-export class GetWishlistUseCase {
+export interface GetWishlist {
+  execute(input: GetWishlistInput): Promise<WishlistItem[]>;
+}
+
+export class GetWishlistUseCase implements GetWishlist {
   constructor(private readonly wishlistRepository: IWishlistRepository) {}
 
   async execute(input: GetWishlistInput): Promise<WishlistItem[]> {

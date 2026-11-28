@@ -6,7 +6,11 @@ export type RemoveFromWishlistInput = {
   productId: string;
 };
 
-export class RemoveFromWishlistUseCase {
+export interface RemoveFromWishlist {
+  execute(input: RemoveFromWishlistInput): Promise<void>;
+}
+
+export class RemoveFromWishlistUseCase implements RemoveFromWishlist {
   constructor(private readonly wishlistRepository: IWishlistRepository) {}
 
   async execute(input: RemoveFromWishlistInput): Promise<void> {

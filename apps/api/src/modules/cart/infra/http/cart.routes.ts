@@ -1,11 +1,9 @@
 import { betterAuthPlugin } from "../../../../http/plugins/better-auth.ts";
 import { Elysia } from "elysia";
 
-import { AddToCartUseCase } from "../../application/use-cases/add-to-cart.use-case.ts";
-import { GetCartUseCase } from "../../application/use-cases/get-cart.use-case.ts";
-import { UpdateCartQuantityUseCase } from "../../application/use-cases/update-cart-quantity.use-case.ts";
-import type { ProductStockReader } from "../../application/ports/product-stock-reader.interface.ts";
-import type { CartReader } from "../../application/ports/cart-reader.interface.ts";
+import type { AddToCart } from "../../application/use-cases/add-to-cart.use-case.ts";
+import type { GetCart } from "../../application/use-cases/get-cart.use-case.ts";
+import type { UpdateCartQuantity } from "../../application/use-cases/update-cart-quantity.use-case.ts";
 import {
   CartItemParamsSchema,
   CartResponseSchema,
@@ -16,29 +14,16 @@ import {
   UpdateCartItemBodySchema,
   ValidationErrorResponseSchema,
 } from "./cart.schemas.ts";
-import type { ICartRepository } from "../../domain/repositories/cart.repository.interface.ts";
 import { CartPresenter } from "./presentation/cart.presenter.ts";
-import type { PricingCalculator } from "../../../../shared/contracts/pricing.ts";
 import { cartErrorMapper } from "./cart.error-mapper.ts";
 
 export interface CartRoutesDependencies {
-  cartRepository: ICartRepository;
-  cartReader: CartReader;
-  productStockReader: ProductStockReader;
-  pricingCalculator: PricingCalculator;
+  getCart: GetCart;
+  addToCart: AddToCart;
+  updateCartQuantity: UpdateCartQuantity;
 }
 
 export const createCartRoutes = (deps: CartRoutesDependencies) => {
-  const getCartUseCase = new GetCartUseCase(deps.cartReader, deps.pricingCalculator);
-  const addToCartUseCase = new AddToCartUseCase(
-    deps.cartRepository,
-    deps.productStockReader,
-  );
-  const updateCartQuantityUseCase = new UpdateCartQuantityUseCase(
-    deps.cartRepository,
-    deps.productStockReader,
-  );
-
   return new Elysia({
     prefix: "/cart",
     name: "cart-routes",
@@ -49,7 +34,7 @@ export const createCartRoutes = (deps: CartRoutesDependencies) => {
     .get(
       "/",
       async ({ user }) => {
-        const cart = await getCartUseCase.execute({ userId: user.id });
+        const cart = await deps.getCart.execute({ userId: user.id });
         return { data: CartPresenter.toResponse(cart) };
       },
       {
@@ -70,11 +55,11 @@ export const createCartRoutes = (deps: CartRoutesDependencies) => {
     .post(
       "/items/:productId",
       async ({ user, params }) => {
-        await addToCartUseCase.execute({
+        await deps.addToCart.execute({
           userId: user.id,
           productId: params.productId,
         });
-        const cart = await getCartUseCase.execute({ userId: user.id });
+        const cart = await deps.getCart.execute({ userId: user.id });
         return { data: CartPresenter.toResponse(cart) };
       },
       {
@@ -99,12 +84,12 @@ export const createCartRoutes = (deps: CartRoutesDependencies) => {
     .patch(
       "/items/:productId",
       async ({ user, params, body }) => {
-        await updateCartQuantityUseCase.execute({
+        await deps.updateCartQuantity.execute({
           userId: user.id,
           productId: params.productId,
           quantity: body.quantity,
         });
-        const cart = await getCartUseCase.execute({ userId: user.id });
+        const cart = await deps.getCart.execute({ userId: user.id });
         return { data: CartPresenter.toResponse(cart) };
       },
       {

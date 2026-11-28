@@ -9,7 +9,11 @@ export interface ListOrdersInput {
   pageSize?: number;
 }
 
-export class ListOrdersUseCase {
+export interface ListOrders {
+  execute(input: ListOrdersInput): Promise<OrderPage>;
+}
+
+export class ListOrdersUseCase implements ListOrders {
   private readonly orderRepository: IOrderRepository;
 
   constructor(orderRepository: IOrderRepository) {

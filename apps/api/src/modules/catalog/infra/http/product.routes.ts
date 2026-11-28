@@ -1,8 +1,7 @@
 import { Elysia } from "elysia";
 
-import { FindProductByIdUseCase } from "../../application/use-cases/find-product-by-id.use-case.ts";
-import { ListProductsUseCase } from "../../application/use-cases/list-products.use-case.ts";
-import type { IProductRepository } from "../../domain/repositories/product.repository.interface.ts";
+import type { FindProductById } from "../../application/use-cases/find-product-by-id.use-case.ts";
+import type { ListProducts } from "../../application/use-cases/list-products.use-case.ts";
 import { productErrorMapper } from "./product.error-mapper.ts";
 import {
   BadRequestResponseSchema,
@@ -16,15 +15,11 @@ import {
 } from "./product.schemas.ts";
 
 export interface ProductRoutesDependencies {
-  productRepository: IProductRepository;
+  listProducts: ListProducts;
+  findProductById: FindProductById;
 }
 
 export const createProductRoutes = (deps: ProductRoutesDependencies) => {
-  const listProductsUseCase = new ListProductsUseCase(deps.productRepository);
-  const findProductByIdUseCase = new FindProductByIdUseCase(
-    deps.productRepository,
-  );
-
   return new Elysia({
     prefix: "/products",
     name: "product-routes",
@@ -34,7 +29,7 @@ export const createProductRoutes = (deps: ProductRoutesDependencies) => {
     .get(
       "/",
       async ({ query }) => {
-        const result = await listProductsUseCase.execute(query);
+        const result = await deps.listProducts.execute(query);
         return { data: result.items, pagination: result.pagination };
       },
       {
@@ -57,7 +52,7 @@ export const createProductRoutes = (deps: ProductRoutesDependencies) => {
     .get(
       "/:id",
       async ({ params }) => {
-        const product = await findProductByIdUseCase.execute({ id: params.id });
+        const product = await deps.findProductById.execute({ id: params.id });
         return { data: product };
       },
       {

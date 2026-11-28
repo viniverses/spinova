@@ -8,7 +8,11 @@ export type UpdateCartQuantityInput = {
   quantity: number;
 };
 
-export class UpdateCartQuantityUseCase {
+export interface UpdateCartQuantity {
+  execute(input: UpdateCartQuantityInput): Promise<void>;
+}
+
+export class UpdateCartQuantityUseCase implements UpdateCartQuantity {
   constructor(
     private readonly cartRepository: ICartRepository,
     private readonly productStockReader: ProductStockReader,

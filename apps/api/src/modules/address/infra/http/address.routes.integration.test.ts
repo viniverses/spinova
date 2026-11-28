@@ -3,31 +3,47 @@ import { Elysia } from "elysia";
 import { describe, expect, it, vi } from "vitest";
 
 import { errorHandlerPlugin } from "../../../../http/plugins/error-handler.ts";
-import type { AddressOrderLookup } from "../../application/ports/address-order-lookup.interface.ts";
-import { createAddressRoutes } from "./address.routes.ts";
+import { AddressNotFoundError } from "../../domain/address.errors.ts";
+import {
+  createAddressRoutes,
+  type AddressRoutesDependencies,
+} from "./address.routes.ts";
 import type { AddressDto } from "./address.schemas.ts";
-import type { IAddressRepository } from "../../domain/repositories/address.repository.interface.ts";
+
+const mockAuthenticatedSession = () =>
+  vi.spyOn(auth.api, "getSession").mockResolvedValue({
+    user: {
+      id: "user-123",
+      email: "test@example.com",
+      name: "Test User",
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+    session: {
+      id: "sess-1",
+      userId: "user-123",
+      token: "tok-1",
+      expiresAt: new Date(Date.now() + 100000),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
+
+const createAddressUseCaseMocks = (
+  overrides: Partial<AddressRoutesDependencies> = {},
+): AddressRoutesDependencies => ({
+  listAddresses: { execute: vi.fn() },
+  getDefaultAddress: { execute: vi.fn() },
+  createAddress: { execute: vi.fn() },
+  updateAddress: { execute: vi.fn() },
+  deleteAddress: { execute: vi.fn() },
+  ...overrides,
+});
 
 describe("Address Routes Integration (Dependency Injection)", () => {
-  it("injects mock address repository and handles GET /addresses", async () => {
-    vi.spyOn(auth.api, "getSession").mockResolvedValue({
-      user: {
-        id: "user-123",
-        email: "test@example.com",
-        name: "Test User",
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-      session: {
-        id: "sess-1",
-        userId: "user-123",
-        token: "tok-1",
-        expiresAt: new Date(Date.now() + 100000),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-    });
+  it("injects mock address use-case and handles GET /addresses", async () => {
+    mockAuthenticatedSession();
 
     const mockAddresses: AddressDto[] = [
       {
@@ -45,26 +61,13 @@ describe("Address Routes Integration (Dependency Injection)", () => {
       },
     ];
 
-    const mockRepo: IAddressRepository = {
-      findById: vi.fn(),
-      findByUserId: vi.fn().mockResolvedValue(mockAddresses),
-      findDefaultByUserId: vi.fn(),
-      create: vi.fn(),
-      update: vi.fn(),
-      delete: vi.fn(),
-    };
-    const addressOrderLookup: AddressOrderLookup = {
-      hasOrdersByAddressId: vi.fn(),
-    };
+    const deps = createAddressUseCaseMocks({
+      listAddresses: { execute: vi.fn().mockResolvedValue(mockAddresses) },
+    });
 
     const app = new Elysia({ normalize: "typebox" })
       .use(errorHandlerPlugin)
-      .use(
-        createAddressRoutes({
-          addressRepository: mockRepo,
-          addressOrderLookup,
-        }),
-      );
+      .use(createAddressRoutes(deps));
 
     const response = await app.handle(
       new Request("http://localhost/addresses", {
@@ -75,50 +78,22 @@ describe("Address Routes Integration (Dependency Injection)", () => {
     expect(response.status).toBe(200);
     const json = await response.json();
     expect(json).toEqual({ data: mockAddresses });
-    expect(mockRepo.findByUserId).toHaveBeenCalledWith("user-123");
+    expect(deps.listAddresses.execute).toHaveBeenCalledWith({
+      userId: "user-123",
+    });
   });
 
-  it("injects mock address repository and handles DELETE /addresses/:addressId", async () => {
-    vi.spyOn(auth.api, "getSession").mockResolvedValue({
-      user: {
-        id: "user-123",
-        email: "test@example.com",
-        name: "Test User",
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-      session: {
-        id: "sess-1",
-        userId: "user-123",
-        token: "tok-1",
-        expiresAt: new Date(Date.now() + 100000),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-    });
+  it("injects mock address use-case and handles DELETE /addresses/:addressId", async () => {
+    mockAuthenticatedSession();
 
     const targetAddressId = "a0000000-0000-0000-0000-000000000001";
-    const mockRepo: IAddressRepository = {
-      findById: vi.fn().mockResolvedValue({ id: targetAddressId }),
-      findByUserId: vi.fn(),
-      findDefaultByUserId: vi.fn(),
-      create: vi.fn(),
-      update: vi.fn(),
-      delete: vi.fn().mockResolvedValue(undefined),
-    };
-    const addressOrderLookup: AddressOrderLookup = {
-      hasOrdersByAddressId: vi.fn().mockResolvedValue(false),
-    };
+    const deps = createAddressUseCaseMocks({
+      deleteAddress: { execute: vi.fn().mockResolvedValue(undefined) },
+    });
 
     const app = new Elysia({ normalize: "typebox" })
       .use(errorHandlerPlugin)
-      .use(
-        createAddressRoutes({
-          addressRepository: mockRepo,
-          addressOrderLookup,
-        }),
-      );
+      .use(createAddressRoutes(deps));
 
     const response = await app.handle(
       new Request(`http://localhost/addresses/${targetAddressId}`, {
@@ -130,49 +105,24 @@ describe("Address Routes Integration (Dependency Injection)", () => {
     expect(response.status).toBe(200);
     const json = await response.json();
     expect(json).toEqual({ status: "deleted" });
-    expect(mockRepo.delete).toHaveBeenCalledWith("user-123", targetAddressId);
+    expect(deps.deleteAddress.execute).toHaveBeenCalledWith({
+      userId: "user-123",
+      addressId: targetAddressId,
+    });
   });
 
   it("maps address errors in the address HTTP adapter", async () => {
-    vi.spyOn(auth.api, "getSession").mockResolvedValue({
-      user: {
-        id: "user-123",
-        email: "test@example.com",
-        name: "Test User",
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-      session: {
-        id: "sess-1",
-        userId: "user-123",
-        token: "tok-1",
-        expiresAt: new Date(Date.now() + 100000),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-    });
+    mockAuthenticatedSession();
 
     const addressId = "a0000000-0000-0000-0000-000000000001";
-    const mockRepo: IAddressRepository = {
-      findById: vi.fn().mockResolvedValue(null),
-      findByUserId: vi.fn(),
-      findDefaultByUserId: vi.fn(),
-      create: vi.fn(),
-      update: vi.fn(),
-      delete: vi.fn(),
-    };
-    const addressOrderLookup: AddressOrderLookup = {
-      hasOrdersByAddressId: vi.fn(),
-    };
+    const deps = createAddressUseCaseMocks({
+      deleteAddress: {
+        execute: vi.fn().mockRejectedValue(new AddressNotFoundError(addressId)),
+      },
+    });
     const app = new Elysia({ normalize: "typebox" })
       .use(errorHandlerPlugin)
-      .use(
-        createAddressRoutes({
-          addressRepository: mockRepo,
-          addressOrderLookup,
-        }),
-      );
+      .use(createAddressRoutes(deps));
 
     const response = await app.handle(
       new Request(`http://localhost/addresses/${addressId}`, {
@@ -192,45 +142,13 @@ describe("Address Routes Integration (Dependency Injection)", () => {
   });
 
   it("rejects PATCH /addresses/:addressId with an empty body", async () => {
-    vi.spyOn(auth.api, "getSession").mockResolvedValue({
-      user: {
-        id: "user-123",
-        email: "test@example.com",
-        name: "Test User",
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-      session: {
-        id: "sess-1",
-        userId: "user-123",
-        token: "tok-1",
-        expiresAt: new Date(Date.now() + 100000),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-    });
+    mockAuthenticatedSession();
 
     const addressId = "a0000000-0000-0000-0000-000000000001";
-    const mockRepo: IAddressRepository = {
-      findById: vi.fn(),
-      findByUserId: vi.fn(),
-      findDefaultByUserId: vi.fn(),
-      create: vi.fn(),
-      update: vi.fn(),
-      delete: vi.fn(),
-    };
-    const addressOrderLookup: AddressOrderLookup = {
-      hasOrdersByAddressId: vi.fn(),
-    };
+    const deps = createAddressUseCaseMocks();
     const app = new Elysia({ normalize: "typebox" })
       .use(errorHandlerPlugin)
-      .use(
-        createAddressRoutes({
-          addressRepository: mockRepo,
-          addressOrderLookup,
-        }),
-      );
+      .use(createAddressRoutes(deps));
 
     const response = await app.handle(
       new Request(`http://localhost/addresses/${addressId}`, {
@@ -246,34 +164,16 @@ describe("Address Routes Integration (Dependency Injection)", () => {
     expect(response.status).toBe(422);
     const json = await response.json();
     expect(json.error.code).toBe("VALIDATION_ERROR");
-    expect(mockRepo.findById).not.toHaveBeenCalled();
-    expect(mockRepo.update).not.toHaveBeenCalled();
+    expect(deps.updateAddress.execute).not.toHaveBeenCalled();
   });
 
   it("allows PATCH /addresses/:addressId with at least one field", async () => {
-    vi.spyOn(auth.api, "getSession").mockResolvedValue({
-      user: {
-        id: "user-123",
-        email: "test@example.com",
-        name: "Test User",
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-      session: {
-        id: "sess-1",
-        userId: "user-123",
-        token: "tok-1",
-        expiresAt: new Date(Date.now() + 100000),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-    });
+    mockAuthenticatedSession();
 
     const addressId = "a0000000-0000-0000-0000-000000000001";
-    const existingAddress: AddressDto = {
+    const updatedAddress: AddressDto = {
       id: addressId,
-      label: "Casa",
+      label: "Trabalho",
       street: "Rua Exemplo",
       number: "123",
       complement: null,
@@ -284,30 +184,13 @@ describe("Address Routes Integration (Dependency Injection)", () => {
       country: "BR",
       isDefault: true,
     };
-    const updatedAddress: AddressDto = {
-      ...existingAddress,
-      label: "Trabalho",
-    };
 
-    const mockRepo: IAddressRepository = {
-      findById: vi.fn().mockResolvedValue(existingAddress),
-      findByUserId: vi.fn(),
-      findDefaultByUserId: vi.fn(),
-      create: vi.fn(),
-      update: vi.fn().mockResolvedValue(updatedAddress),
-      delete: vi.fn(),
-    };
-    const addressOrderLookup: AddressOrderLookup = {
-      hasOrdersByAddressId: vi.fn(),
-    };
+    const deps = createAddressUseCaseMocks({
+      updateAddress: { execute: vi.fn().mockResolvedValue(updatedAddress) },
+    });
     const app = new Elysia({ normalize: "typebox" })
       .use(errorHandlerPlugin)
-      .use(
-        createAddressRoutes({
-          addressRepository: mockRepo,
-          addressOrderLookup,
-        }),
-      );
+      .use(createAddressRoutes(deps));
 
     const response = await app.handle(
       new Request(`http://localhost/addresses/${addressId}`, {
@@ -322,8 +205,10 @@ describe("Address Routes Integration (Dependency Injection)", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ data: updatedAddress });
-    expect(mockRepo.update).toHaveBeenCalledWith("user-123", addressId, {
-      label: "Trabalho",
+    expect(deps.updateAddress.execute).toHaveBeenCalledWith({
+      userId: "user-123",
+      addressId,
+      data: { label: "Trabalho" },
     });
   });
 });

@@ -5,29 +5,43 @@ import { describe, expect, it, vi } from "vitest";
 import { Money } from "../../../../shared/value-objects/money.ts";
 import { errorHandlerPlugin } from "../../../../http/plugins/error-handler.ts";
 import { Order } from "../../domain/entities/order.entity.ts";
-import type { IOrderRepository } from "../../domain/repositories/order.repository.interface.ts";
-import { createOrderRoutes } from "./order.routes.ts";
+import { OrderNotFoundError } from "../../domain/order.errors.ts";
+import {
+  createOrderRoutes,
+  type OrderRoutesDependencies,
+} from "./order.routes.ts";
+
+const mockAuthenticatedSession = () =>
+  vi.spyOn(auth.api, "getSession").mockResolvedValue({
+    user: {
+      id: "user-123",
+      email: "test@example.com",
+      name: "Test User",
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+    session: {
+      id: "sess-1",
+      userId: "user-123",
+      token: "tok-1",
+      expiresAt: new Date(Date.now() + 100000),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
+
+const createOrderUseCaseMocks = (
+  overrides: Partial<OrderRoutesDependencies> = {},
+): OrderRoutesDependencies => ({
+  listOrders: { execute: vi.fn() },
+  findOrderById: { execute: vi.fn() },
+  ...overrides,
+});
 
 describe("Order Routes Integration (Dependency Injection)", () => {
-  it("injects mock order repository and handles GET /orders/:id", async () => {
-    vi.spyOn(auth.api, "getSession").mockResolvedValue({
-      user: {
-        id: "user-123",
-        email: "test@example.com",
-        name: "Test User",
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-      session: {
-        id: "sess-1",
-        userId: "user-123",
-        token: "tok-1",
-        expiresAt: new Date(Date.now() + 100000),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-    });
+  it("injects mock order use-case and handles GET /orders/:id", async () => {
+    mockAuthenticatedSession();
 
     const orderId = "a0000000-0000-0000-0000-000000000001";
     const addressId = "b0000000-0000-0000-0000-000000000001";
@@ -54,17 +68,12 @@ describe("Order Routes Integration (Dependency Injection)", () => {
       },
     });
 
-    const mockRepo: IOrderRepository = {
-      findById: vi.fn().mockResolvedValue(mockOrder),
-      listByUser: vi.fn(),
-    };
+    const deps = createOrderUseCaseMocks({
+      findOrderById: { execute: vi.fn().mockResolvedValue(mockOrder) },
+    });
     const app = new Elysia({ normalize: "typebox" })
       .use(errorHandlerPlugin)
-      .use(
-        createOrderRoutes({
-          orderRepository: mockRepo,
-        }),
-      );
+      .use(createOrderRoutes(deps));
 
     const response = await app.handle(
       new Request(`http://localhost/orders/${orderId}`, {
@@ -78,37 +87,24 @@ describe("Order Routes Integration (Dependency Injection)", () => {
     expect(json.data.status).toBe("pending");
     expect(json.data.total).toBe("100.00");
     expect(json.data.address.label).toBe("Casa");
-    expect(mockRepo.findById).toHaveBeenCalledWith("user-123", orderId);
+    expect(deps.findOrderById.execute).toHaveBeenCalledWith({
+      userId: "user-123",
+      orderId,
+    });
   });
 
   it("maps order errors in the order HTTP adapter", async () => {
-    vi.spyOn(auth.api, "getSession").mockResolvedValue({
-      user: {
-        id: "user-123",
-        email: "test@example.com",
-        name: "Test User",
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-      session: {
-        id: "sess-1",
-        userId: "user-123",
-        token: "tok-1",
-        expiresAt: new Date(Date.now() + 100000),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-    });
+    mockAuthenticatedSession();
 
     const orderId = "a0000000-0000-0000-0000-000000000001";
-    const mockRepo: IOrderRepository = {
-      findById: vi.fn().mockResolvedValue(null),
-      listByUser: vi.fn(),
-    };
+    const deps = createOrderUseCaseMocks({
+      findOrderById: {
+        execute: vi.fn().mockRejectedValue(new OrderNotFoundError(orderId)),
+      },
+    });
     const app = new Elysia({ normalize: "typebox" })
       .use(errorHandlerPlugin)
-      .use(createOrderRoutes({ orderRepository: mockRepo }));
+      .use(createOrderRoutes(deps));
 
     const response = await app.handle(
       new Request(`http://localhost/orders/${orderId}`, {

@@ -6,7 +6,11 @@ export type CreateAddressInput = {
   data: CreateAddressData;
 };
 
-export class CreateAddressUseCase {
+export interface CreateAddress {
+  execute(input: CreateAddressInput): Promise<Address>;
+}
+
+export class CreateAddressUseCase implements CreateAddress {
   constructor(private readonly addressRepository: IAddressRepository) {}
 
   async execute(input: CreateAddressInput): Promise<Address> {

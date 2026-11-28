@@ -8,7 +8,11 @@ export type UpdateAddressInput = {
   data: UpdateAddressData;
 };
 
-export class UpdateAddressUseCase {
+export interface UpdateAddress {
+  execute(input: UpdateAddressInput): Promise<Address>;
+}
+
+export class UpdateAddressUseCase implements UpdateAddress {
   constructor(private readonly addressRepository: IAddressRepository) {}
 
   async execute(input: UpdateAddressInput): Promise<Address> {

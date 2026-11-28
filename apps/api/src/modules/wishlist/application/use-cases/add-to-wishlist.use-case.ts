@@ -10,7 +10,11 @@ export type AddToWishlistInput = {
   productId: string;
 };
 
-export class AddToWishlistUseCase {
+export interface AddToWishlist {
+  execute(input: AddToWishlistInput): Promise<WishlistEntry>;
+}
+
+export class AddToWishlistUseCase implements AddToWishlist {
   constructor(private readonly wishlistRepository: IWishlistRepository) {}
 
   async execute(input: AddToWishlistInput): Promise<WishlistEntry> {

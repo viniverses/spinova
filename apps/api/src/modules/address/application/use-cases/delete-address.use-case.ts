@@ -10,7 +10,11 @@ export type DeleteAddressInput = {
   addressId: string;
 };
 
-export class DeleteAddressUseCase {
+export interface DeleteAddress {
+  execute(input: DeleteAddressInput): Promise<void>;
+}
+
+export class DeleteAddressUseCase implements DeleteAddress {
   constructor(
     private readonly addressRepository: IAddressRepository,
     private readonly addressOrderLookup: AddressOrderLookup,

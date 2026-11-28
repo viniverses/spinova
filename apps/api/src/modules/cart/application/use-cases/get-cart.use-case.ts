@@ -7,7 +7,11 @@ export type GetCartInput = {
   userId: string;
 };
 
-export class GetCartUseCase {
+export interface GetCart {
+  execute(input: GetCartInput): Promise<QuotedCart>;
+}
+
+export class GetCartUseCase implements GetCart {
   constructor(
     private readonly cartReader: CartReader,
     private readonly pricingCalculator: PricingCalculator,

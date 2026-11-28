@@ -6,7 +6,11 @@ export type FindProductByIdInput = {
   id: string;
 };
 
-export class FindProductByIdUseCase {
+export interface FindProductById {
+  execute(input: FindProductByIdInput): Promise<ProductDetail>;
+}
+
+export class FindProductByIdUseCase implements FindProductById {
   constructor(private readonly productRepository: IProductRepository) {}
 
   async execute(input: FindProductByIdInput): Promise<ProductDetail> {

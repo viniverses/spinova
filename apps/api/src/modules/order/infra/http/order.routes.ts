@@ -1,9 +1,8 @@
 import { betterAuthPlugin } from "../../../../http/plugins/better-auth.ts";
 import { Elysia } from "elysia";
 
-import { FindOrderByIdUseCase } from "../../application/use-cases/find-order-by-id.use-case.ts";
-import { ListOrdersUseCase } from "../../application/use-cases/list-orders.use-case.ts";
-import type { IOrderRepository } from "../../domain/repositories/order.repository.interface.ts";
+import type { FindOrderById } from "../../application/use-cases/find-order-by-id.use-case.ts";
+import type { ListOrders } from "../../application/use-cases/list-orders.use-case.ts";
 import {
   InternalServerErrorResponseSchema,
   NotFoundResponseSchema,
@@ -17,13 +16,11 @@ import { OrderPresenter } from "./presentation/order.presenter.ts";
 import { orderErrorMapper } from "./order.error-mapper.ts";
 
 export interface OrderRoutesDependencies {
-  orderRepository: IOrderRepository;
+  listOrders: ListOrders;
+  findOrderById: FindOrderById;
 }
 
 export const createOrderRoutes = (deps: OrderRoutesDependencies) => {
-  const listOrdersUseCase = new ListOrdersUseCase(deps.orderRepository);
-  const findOrderByIdUseCase = new FindOrderByIdUseCase(deps.orderRepository);
-
   return new Elysia({
     prefix: "/orders",
     name: "order-routes",
@@ -34,7 +31,7 @@ export const createOrderRoutes = (deps: OrderRoutesDependencies) => {
     .get(
       "/",
       async ({ user, query }) => {
-        const result = await listOrdersUseCase.execute({
+        const result = await deps.listOrders.execute({
           userId: user.id,
           page: query.page,
           pageSize: query.pageSize,
@@ -63,7 +60,7 @@ export const createOrderRoutes = (deps: OrderRoutesDependencies) => {
     .get(
       "/:id",
       async ({ user, params }) => {
-        const order = await findOrderByIdUseCase.execute({
+        const order = await deps.findOrderById.execute({
           userId: user.id,
           orderId: params.id,
         });
