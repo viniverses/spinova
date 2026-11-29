@@ -11,13 +11,9 @@ export {
   DeleteAddressUseCase,
 } from "./application/use-cases/delete-address.use-case.ts";
 export {
-  type GetDefaultAddress,
-  GetDefaultAddressUseCase,
-} from "./application/use-cases/get-default-address.use-case.ts";
-export {
-  type ListAddresses,
-  ListAddressesUseCase,
-} from "./application/use-cases/list-addresses.use-case.ts";
+  type GetAddress,
+  GetAddressUseCase,
+} from "./application/use-cases/get-address.use-case.ts";
 export {
   type UpdateAddress,
   UpdateAddressUseCase,

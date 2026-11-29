@@ -3,13 +3,10 @@ import { Elysia } from "elysia";
 
 import type { CreateAddress } from "../../application/use-cases/create-address.use-case.ts";
 import type { DeleteAddress } from "../../application/use-cases/delete-address.use-case.ts";
-import type { GetDefaultAddress } from "../../application/use-cases/get-default-address.use-case.ts";
-import type { ListAddresses } from "../../application/use-cases/list-addresses.use-case.ts";
+import type { GetAddress } from "../../application/use-cases/get-address.use-case.ts";
 import type { UpdateAddress } from "../../application/use-cases/update-address.use-case.ts";
 import {
   AddressDeleteResponseSchema,
-  AddressListResponseSchema,
-  AddressParamsSchema,
   AddressResponseSchema,
   ConflictResponseSchema,
   CreateAddressBodySchema,
@@ -23,8 +20,7 @@ import { addressErrorMapper } from "./address.error-mapper.ts";
 
 export interface AddressRoutesDependencies {
   authPlugin: AuthPlugin;
-  listAddresses: ListAddresses;
-  getDefaultAddress: GetDefaultAddress;
+  getAddress: GetAddress;
   createAddress: CreateAddress;
   updateAddress: UpdateAddress;
   deleteAddress: DeleteAddress;
@@ -32,7 +28,7 @@ export interface AddressRoutesDependencies {
 
 export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
   return new Elysia({
-    prefix: "/addresses",
+    prefix: "/address",
     name: "address-routes",
     normalize: "typebox",
   })
@@ -41,31 +37,7 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
     .get(
       "/",
       async ({ user }) => {
-        const addresses = await deps.listAddresses.execute({
-          userId: user.id,
-        });
-        return { data: addresses };
-      },
-      {
-        auth: true,
-        response: {
-          200: AddressListResponseSchema,
-          401: UnauthorizedResponseSchema,
-          500: InternalServerErrorResponseSchema,
-        },
-        detail: {
-          operationId: "listAddresses",
-          summary: "List addresses",
-          description:
-            "Returns all saved shipping and billing addresses for the authenticated user.",
-          tags: ["Addresses"],
-        },
-      },
-    )
-    .get(
-      "/default",
-      async ({ user }) => {
-        const address = await deps.getDefaultAddress.execute({
+        const address = await deps.getAddress.execute({
           userId: user.id,
         });
         return { data: address };
@@ -79,11 +51,11 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
           500: InternalServerErrorResponseSchema,
         },
         detail: {
-          operationId: "getDefaultAddress",
-          summary: "Get default address",
+          operationId: "getAddress",
+          summary: "Get address",
           description:
-            "Returns the authenticated user's primary/default shipping address.",
-          tags: ["Addresses"],
+            "Returns the authenticated user's saved shipping address.",
+          tags: ["Address"],
         },
       },
     )
@@ -103,6 +75,7 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
         response: {
           201: AddressResponseSchema,
           401: UnauthorizedResponseSchema,
+          409: ConflictResponseSchema,
           422: ValidationErrorResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
@@ -110,24 +83,22 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
           operationId: "createAddress",
           summary: "Create address",
           description:
-            "Creates a new shipping or billing address for the authenticated user.",
-          tags: ["Addresses"],
+            "Creates the shipping address for the authenticated user.",
+          tags: ["Address"],
         },
       },
     )
     .patch(
-      "/:addressId",
-      async ({ user, params: { addressId }, body }) => {
+      "/",
+      async ({ user, body }) => {
         const address = await deps.updateAddress.execute({
           userId: user.id,
-          addressId,
           data: body,
         });
         return { data: address };
       },
       {
         auth: true,
-        params: AddressParamsSchema,
         body: UpdateAddressBodySchema,
         response: {
           200: AddressResponseSchema,
@@ -140,20 +111,19 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
           operationId: "updateAddress",
           summary: "Update address",
           description:
-            "Updates details of an existing address for the authenticated user.",
-          tags: ["Addresses"],
+            "Updates details of the authenticated user's shipping address.",
+          tags: ["Address"],
         },
       },
     )
     .delete(
-      "/:addressId",
-      async ({ user, params: { addressId } }) => {
-        await deps.deleteAddress.execute({ userId: user.id, addressId });
+      "/",
+      async ({ user }) => {
+        await deps.deleteAddress.execute({ userId: user.id });
         return new Response(null, { status: 204 });
       },
       {
         auth: true,
-        params: AddressParamsSchema,
         response: {
           204: AddressDeleteResponseSchema,
           401: UnauthorizedResponseSchema,
@@ -165,8 +135,8 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
           operationId: "deleteAddress",
           summary: "Delete address",
           description:
-            "Deletes a specified address for the authenticated user if it has no associated orders.",
-          tags: ["Addresses"],
+            "Deletes the authenticated user's shipping address if it has no associated orders.",
+          tags: ["Address"],
         },
       },
     );

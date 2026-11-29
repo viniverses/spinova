@@ -1,4 +1,4 @@
-import type { Address } from "@/services/addresses";
+import type { Address } from "@/services/address";
 
 export function formatAddressLines(
   address: Pick<

@@ -30,8 +30,8 @@ export const swaggerPlugin = new Elysia({ name: "swagger" }).use(
           description: "Order checkout, details, and order history.",
         },
         {
-          name: "Addresses",
-          description: "Customer shipping and billing address management.",
+          name: "Address",
+          description: "Customer shipping address management.",
         },
       ],
     },

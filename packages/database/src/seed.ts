@@ -1199,7 +1199,6 @@ const seedAddresses = [
     state: "SP",
     zipCode: "01000-000",
     country: "BR",
-    isDefault: true,
   },
 ] satisfies NewAddress[];
 
@@ -1532,7 +1531,6 @@ async function seed() {
           state: sql`excluded."state"`,
           zipCode: sql`excluded."zip_code"`,
           country: sql`excluded."country"`,
-          isDefault: sql`excluded."is_default"`,
         },
       });
 

@@ -7,7 +7,6 @@ import type { AddressOrderLookup } from "../ports/address-order-lookup.interface
 
 export type DeleteAddressInput = {
   userId: string;
-  addressId: string;
 };
 
 export interface DeleteAddress {
@@ -21,21 +20,21 @@ export class DeleteAddressUseCase implements DeleteAddress {
   ) {}
 
   async execute(input: DeleteAddressInput): Promise<void> {
-    const existing = await this.addressRepository.findById(
-      input.userId,
-      input.addressId,
-    );
+    const existing = await this.addressRepository.findByUserId(input.userId);
     if (!existing) {
-      throw new AddressNotFoundError(input.addressId);
+      throw new AddressNotFoundError();
     }
 
     const hasOrders = await this.addressOrderLookup.hasOrdersByAddressId(
-      input.addressId,
+      existing.id,
     );
     if (hasOrders) {
-      throw new AddressHasOrdersError(input.addressId);
+      throw new AddressHasOrdersError(existing.id);
     }
 
-    await this.addressRepository.delete(input.userId, input.addressId);
+    const result = await this.addressRepository.delete(input.userId);
+    if (result.kind === "has-orders") {
+      throw new AddressHasOrdersError(existing.id);
+    }
   }
 }

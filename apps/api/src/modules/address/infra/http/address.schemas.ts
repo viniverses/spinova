@@ -17,10 +17,6 @@ export const AddressResponseSchema = Type.Object({
   data: AddressSchema,
 });
 
-export const AddressListResponseSchema = Type.Object({
-  data: Type.Array(AddressSchema),
-});
-
 export const CreateAddressBodySchema = Type.Object(
   {
     label: Type.String({ minLength: 1, maxLength: 50 }),
@@ -41,18 +37,10 @@ export const UpdateAddressBodySchema = Type.Partial(CreateAddressBodySchema, {
   minProperties: 1,
 });
 
-export const AddressParamsSchema = Type.Object(
-  {
-    addressId: Type.String({ format: "uuid" }),
-  },
-  { additionalProperties: false },
-);
-
 export const AddressDeleteResponseSchema = Type.Void({
   description: "Address deleted successfully.",
 });
 
 export type CreateAddressInput = Static<typeof CreateAddressBodySchema>;
 export type UpdateAddressInput = Static<typeof UpdateAddressBodySchema>;
-export type AddressParams = Static<typeof AddressParamsSchema>;
 export type AddressDeleteResponse = Static<typeof AddressDeleteResponseSchema>;

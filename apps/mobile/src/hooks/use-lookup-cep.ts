@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { lookupCep, type ViaCepResponse } from "@/services/addresses";
+import { lookupCep, type ViaCepResponse } from "@/services/address";
 
 export const cepQueryKey = (cleanedCep: string) => ["cep", cleanedCep] as const;
 

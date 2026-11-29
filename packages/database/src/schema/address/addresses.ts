@@ -1,13 +1,4 @@
-import { sql } from "drizzle-orm";
-import {
-  boolean,
-  index,
-  pgTable,
-  text,
-  uniqueIndex,
-  uuid,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { pgTable, text, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 
 import { user } from "../auth/user.ts";
 
@@ -27,14 +18,8 @@ export const addresses = pgTable(
     state: varchar("state", { length: 100 }).notNull(),
     zipCode: varchar("zip_code", { length: 20 }).notNull(),
     country: varchar("country", { length: 2 }).default("BR").notNull(),
-    isDefault: boolean("is_default").default(false).notNull(),
   },
-  (table) => [
-    index("addresses_user_id_idx").on(table.userId),
-    uniqueIndex("addresses_one_default_per_user_uidx")
-      .on(table.userId)
-      .where(sql`${table.isDefault} = true`),
-  ],
+  (table) => [uniqueIndex("addresses_user_id_uidx").on(table.userId)],
 );
 
 export type Address = typeof addresses.$inferSelect;

@@ -58,9 +58,11 @@ export function AddressCepField({
           ) : (
             <Pressable
               onPress={() => onLookup(getValues("zipCode"))}
+              disabled={disabled}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Buscar CEP"
+              className="disabled:opacity-40"
             >
               <Ionicons name="search-outline" size={20} color="#F7F6F7" />
             </Pressable>

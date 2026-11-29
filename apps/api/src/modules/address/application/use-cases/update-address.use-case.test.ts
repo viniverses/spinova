@@ -16,7 +16,6 @@ const mockExistingAddress: Address = {
   state: "SP",
   zipCode: "01001-000",
   country: "BR",
-  isDefault: true,
 };
 
 describe("UpdateAddressUseCase", () => {
@@ -31,9 +30,7 @@ describe("UpdateAddressUseCase", () => {
     };
 
     const mockRepo: IAddressRepository = {
-      findById: vi.fn().mockResolvedValue(mockExistingAddress),
       findByUserId: vi.fn(),
-      findDefaultByUserId: vi.fn(),
       create: vi.fn(),
       update: vi.fn().mockResolvedValue(mockUpdatedAddress),
       delete: vi.fn(),
@@ -42,26 +39,18 @@ describe("UpdateAddressUseCase", () => {
     const useCase = new UpdateAddressUseCase(mockRepo);
     const result = await useCase.execute({
       userId: "user-123",
-      addressId: "addr-1",
       data: updateData,
     });
 
-    expect(mockRepo.findById).toHaveBeenCalledWith("user-123", "addr-1");
-    expect(mockRepo.update).toHaveBeenCalledWith(
-      "user-123",
-      "addr-1",
-      updateData,
-    );
+    expect(mockRepo.update).toHaveBeenCalledWith("user-123", updateData);
     expect(result).toEqual(mockUpdatedAddress);
   });
 
   it("throws AddressNotFoundError when address does not exist", async () => {
     const mockRepo: IAddressRepository = {
-      findById: vi.fn().mockResolvedValue(null),
       findByUserId: vi.fn(),
-      findDefaultByUserId: vi.fn(),
       create: vi.fn(),
-      update: vi.fn(),
+      update: vi.fn().mockResolvedValue(null),
       delete: vi.fn(),
     };
 
@@ -69,11 +58,8 @@ describe("UpdateAddressUseCase", () => {
     await expect(
       useCase.execute({
         userId: "user-123",
-        addressId: "addr-not-found",
         data: { label: "Novo" },
       }),
     ).rejects.toThrow(AddressNotFoundError);
-
-    expect(mockRepo.update).not.toHaveBeenCalled();
   });
 });

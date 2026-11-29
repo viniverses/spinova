@@ -8,8 +8,7 @@ import {
 import {
   CreateAddressUseCase,
   DeleteAddressUseCase,
-  GetDefaultAddressUseCase,
-  ListAddressesUseCase,
+  GetAddressUseCase,
   UpdateAddressUseCase,
   createAddressRoutes,
 } from "./modules/address/index.ts";
@@ -109,8 +108,7 @@ export const createRouteModules = (
     pricingCalculator,
   );
 
-  const listAddresses = new ListAddressesUseCase(addressRepository);
-  const getDefaultAddress = new GetDefaultAddressUseCase(addressRepository);
+  const getAddress = new GetAddressUseCase(addressRepository);
   const createAddress = new CreateAddressUseCase(addressRepository);
   const updateAddress = new UpdateAddressUseCase(addressRepository);
   const deleteAddress = new DeleteAddressUseCase(
@@ -146,8 +144,7 @@ export const createRouteModules = (
     }),
     addressRoutes: createAddressRoutes({
       authPlugin,
-      listAddresses,
-      getDefaultAddress,
+      getAddress,
       createAddress,
       updateAddress,
       deleteAddress,

@@ -20,38 +20,33 @@ const mockAddress: Address = {
   state: "SP",
   zipCode: "01001-000",
   country: "BR",
-  isDefault: true,
 };
 
 describe("DeleteAddressUseCase", () => {
   it("deletes address successfully when it exists and has no orders", async () => {
     const mockRepo: IAddressRepository = {
-      findById: vi.fn().mockResolvedValue(mockAddress),
-      findByUserId: vi.fn(),
-      findDefaultByUserId: vi.fn(),
+      findByUserId: vi.fn().mockResolvedValue(mockAddress),
       create: vi.fn(),
       update: vi.fn(),
-      delete: vi.fn().mockResolvedValue(undefined),
+      delete: vi.fn().mockResolvedValue({ kind: "deleted" }),
     };
     const addressOrderLookup: AddressOrderLookup = {
       hasOrdersByAddressId: vi.fn().mockResolvedValue(false),
     };
 
     const useCase = new DeleteAddressUseCase(mockRepo, addressOrderLookup);
-    await useCase.execute({ userId: "user-123", addressId: "addr-1" });
+    await useCase.execute({ userId: "user-123" });
 
-    expect(mockRepo.findById).toHaveBeenCalledWith("user-123", "addr-1");
+    expect(mockRepo.findByUserId).toHaveBeenCalledWith("user-123");
     expect(addressOrderLookup.hasOrdersByAddressId).toHaveBeenCalledWith(
       "addr-1",
     );
-    expect(mockRepo.delete).toHaveBeenCalledWith("user-123", "addr-1");
+    expect(mockRepo.delete).toHaveBeenCalledWith("user-123");
   });
 
   it("throws AddressNotFoundError when address does not exist", async () => {
     const mockRepo: IAddressRepository = {
-      findById: vi.fn().mockResolvedValue(null),
-      findByUserId: vi.fn(),
-      findDefaultByUserId: vi.fn(),
+      findByUserId: vi.fn().mockResolvedValue(null),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -62,7 +57,7 @@ describe("DeleteAddressUseCase", () => {
 
     const useCase = new DeleteAddressUseCase(mockRepo, addressOrderLookup);
     await expect(
-      useCase.execute({ userId: "user-123", addressId: "addr-not-found" }),
+      useCase.execute({ userId: "user-123" }),
     ).rejects.toThrow(AddressNotFoundError);
 
     expect(addressOrderLookup.hasOrdersByAddressId).not.toHaveBeenCalled();
@@ -71,9 +66,7 @@ describe("DeleteAddressUseCase", () => {
 
   it("throws AddressHasOrdersError when address is linked to orders", async () => {
     const mockRepo: IAddressRepository = {
-      findById: vi.fn().mockResolvedValue(mockAddress),
-      findByUserId: vi.fn(),
-      findDefaultByUserId: vi.fn(),
+      findByUserId: vi.fn().mockResolvedValue(mockAddress),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -84,12 +77,29 @@ describe("DeleteAddressUseCase", () => {
 
     const useCase = new DeleteAddressUseCase(mockRepo, addressOrderLookup);
     await expect(
-      useCase.execute({ userId: "user-123", addressId: "addr-1" }),
+      useCase.execute({ userId: "user-123" }),
     ).rejects.toThrow(AddressHasOrdersError);
 
     expect(addressOrderLookup.hasOrdersByAddressId).toHaveBeenCalledWith(
       "addr-1",
     );
     expect(mockRepo.delete).not.toHaveBeenCalled();
+  });
+
+  it("throws AddressHasOrdersError when a concurrent order blocks deletion", async () => {
+    const mockRepo: IAddressRepository = {
+      findByUserId: vi.fn().mockResolvedValue(mockAddress),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn().mockResolvedValue({ kind: "has-orders" }),
+    };
+    const addressOrderLookup: AddressOrderLookup = {
+      hasOrdersByAddressId: vi.fn().mockResolvedValue(false),
+    };
+
+    const useCase = new DeleteAddressUseCase(mockRepo, addressOrderLookup);
+    await expect(
+      useCase.execute({ userId: "user-123" }),
+    ).rejects.toThrow(AddressHasOrdersError);
   });
 });

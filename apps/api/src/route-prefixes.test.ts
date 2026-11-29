@@ -41,14 +41,13 @@ describe("Elysia Route Prefixes", () => {
     expect(routePaths).toContain("POST /orders/");
   });
 
-  it("registers address routes with /addresses prefix", () => {
+  it("registers address routes with /address prefix", () => {
     const routePaths = addressRoutes.routes.map((r) => `${r.method} ${r.path}`);
 
-    expect(routePaths).toContain("GET /addresses/");
-    expect(routePaths).toContain("GET /addresses/default");
-    expect(routePaths).toContain("POST /addresses/");
-    expect(routePaths).toContain("PATCH /addresses/:addressId");
-    expect(routePaths).toContain("DELETE /addresses/:addressId");
+    expect(routePaths).toContain("GET /address/");
+    expect(routePaths).toContain("POST /address/");
+    expect(routePaths).toContain("PATCH /address/");
+    expect(routePaths).toContain("DELETE /address/");
   });
 
   it("registers wishlist routes with /wishlist prefix", () => {
@@ -87,10 +86,10 @@ describe("Elysia Route Prefixes", () => {
     const ordersRes = await app.handle(new Request("http://localhost/orders"));
     expect(ordersRes.status).toBe(401);
 
-    const addressesRes = await app.handle(
-      new Request("http://localhost/addresses"),
+    const addressRes = await app.handle(
+      new Request("http://localhost/address"),
     );
-    expect(addressesRes.status).toBe(401);
+    expect(addressRes.status).toBe(401);
 
     const wishlistRes = await app.handle(
       new Request("http://localhost/wishlist"),

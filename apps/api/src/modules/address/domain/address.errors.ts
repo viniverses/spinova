@@ -1,12 +1,18 @@
 import { DomainError } from "../../../shared/errors/domain.ts";
 
+export class AddressAlreadyExistsError extends DomainError {
+  public readonly code = "ADDRESS_ALREADY_EXISTS";
+
+  constructor(message = "User already has a registered address.") {
+    super(message);
+  }
+}
+
 export class AddressNotFoundError extends DomainError {
   public readonly code = "ADDRESS_NOT_FOUND";
-  public readonly addressId?: string;
 
-  constructor(addressId?: string, message = "Address not found.") {
-    super(message, addressId ? { details: { addressId } } : undefined);
-    this.addressId = addressId;
+  constructor(message = "Address not found.") {
+    super(message);
   }
 }
 export class AddressHasOrdersError extends DomainError {

@@ -4,13 +4,13 @@ import { useForm } from "react-hook-form";
 import { Alert } from "react-native";
 
 import {
-  useAddresses,
+  useAddress,
   useCreateAddress,
   useUpdateAddress,
-} from "@/hooks/use-addresses";
+} from "@/hooks/use-address";
 import { useLookupCep } from "@/hooks/use-lookup-cep";
 import { addressSchema, type AddressFormValues } from "@/schemas/address";
-import type { Address, CreateAddressInput } from "@/services/addresses";
+import type { Address, CreateAddressInput } from "@/services/address";
 import { formatCep, getApiErrorMessage } from "@/utils";
 
 const DEFAULT_VALUES: AddressFormValues = {
@@ -47,17 +47,14 @@ const toPayload = (values: AddressFormValues): CreateAddressInput => ({
   country: "BR",
 });
 
-export function useAddressEditor({
-  id,
-  onSaved,
-}: {
-  id?: string;
-  onSaved: () => void;
-}) {
-  const isEditing = Boolean(id);
-  const { data: addressesList, isLoading: isLoadingAddresses } = useAddresses({
-    enabled: isEditing,
-  });
+export function useAddressEditor({ onSaved }: { onSaved: () => void }) {
+  const {
+    data: existingAddress,
+    isLoading: isLoadingAddress,
+    isFetching: isFetchingAddress,
+    isError: hasLoadError,
+    refetch: refetchAddress,
+  } = useAddress();
   const createAddress = useCreateAddress();
   const updateAddress = useUpdateAddress();
   const lookupCepMutation = useLookupCep();
@@ -74,15 +71,12 @@ export function useAddressEditor({
   const { clearErrors, reset, setError, setValue } = form;
 
   useEffect(() => {
-    if (!isEditing || !addressesList || hasInitializedRef.current) return;
-
-    const existing = addressesList.find((address) => address.id === id);
-    if (!existing) return;
+    if (!existingAddress || hasInitializedRef.current) return;
 
     hasInitializedRef.current = true;
-    lastLoadedCepRef.current = existing.zipCode.replace(/\D/g, "");
-    reset(toFormValues(existing));
-  }, [addressesList, id, isEditing, reset]);
+    lastLoadedCepRef.current = existingAddress.zipCode.replace(/\D/g, "");
+    reset(toFormValues(existingAddress));
+  }, [existingAddress, reset]);
 
   const lookupCep = useCallback(
     async (cepRaw: string) => {
@@ -125,11 +119,17 @@ export function useAddressEditor({
     [clearErrors, lookupCepMutation, setError, setValue],
   );
 
+  const retryLoad = useCallback(() => {
+    void refetchAddress();
+  }, [refetchAddress]);
+
   const save = async (values: AddressFormValues) => {
+    if (hasLoadError) return;
+
     try {
       const payload = toPayload(values);
-      if (id) {
-        await updateAddress.mutateAsync({ id, payload });
+      if (existingAddress) {
+        await updateAddress.mutateAsync(payload);
       } else {
         await createAddress.mutateAsync(payload);
       }
@@ -145,18 +145,20 @@ export function useAddressEditor({
     }
   };
 
-  const isBusy =
+  const isSaving =
     form.formState.isSubmitting ||
     createAddress.isPending ||
-    updateAddress.isPending ||
-    (isEditing && isLoadingAddresses);
+    updateAddress.isPending;
 
   return {
     form,
-    isBusy,
+    isLoading: isLoadingAddress || (hasLoadError && isFetchingAddress),
+    isSaving,
+    hasLoadError,
     isSearchingCep: lookupCepMutation.isPending,
     cepNotice,
     lookupCep,
+    retryLoad,
     save,
   };
 }

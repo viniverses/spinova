@@ -49,7 +49,6 @@ const addressRow = {
   state: "SP",
   zipCode: "01000-000",
   country: "BR",
-  isDefault: true,
 };
 
 const itemRow = {

@@ -9,16 +9,17 @@ import {
 } from "react-native";
 
 import { AddressForm } from "@/components/address/address-form";
+import { useAddress } from "@/hooks/use-address";
 
 const CONTENT_BOTTOM_PADDING = 116;
 type AddressReturnTo = "/checkout" | "/profile";
 
 export default function AddressScreen() {
   const router = useRouter();
-  const { id, returnTo } = useLocalSearchParams<{
-    id?: string;
+  const { returnTo } = useLocalSearchParams<{
     returnTo?: AddressReturnTo;
   }>();
+  const { data: address } = useAddress();
 
   const handleNavigateBack = useCallback(() => {
     if (returnTo) {
@@ -48,7 +49,7 @@ export default function AddressScreen() {
         >
           <View>
             <Text className="font-sans text-2xl font-bold text-white">
-              {id ? "Editar endereço" : "Endereço de entrega"}
+              {address ? "Editar endereço" : "Endereço de entrega"}
             </Text>
             <Text className="mt-2 font-golos text-sm text-white/60">
               Informe seu CEP para preencher o endereço automaticamente através
@@ -56,7 +57,7 @@ export default function AddressScreen() {
             </Text>
           </View>
 
-          <AddressForm id={id} onSaved={handleNavigateBack} />
+          <AddressForm onSaved={handleNavigateBack} />
         </ScrollView>
       </KeyboardAvoidingView>
     </View>

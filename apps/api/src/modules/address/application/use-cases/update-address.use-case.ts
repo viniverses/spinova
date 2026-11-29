@@ -4,7 +4,6 @@ import type { IAddressRepository } from "../../domain/repositories/address.repos
 
 export type UpdateAddressInput = {
   userId: string;
-  addressId: string;
   data: UpdateAddressData;
 };
 
@@ -16,18 +15,14 @@ export class UpdateAddressUseCase implements UpdateAddress {
   constructor(private readonly addressRepository: IAddressRepository) {}
 
   async execute(input: UpdateAddressInput): Promise<Address> {
-    const existing = await this.addressRepository.findById(
+    const updated = await this.addressRepository.update(
       input.userId,
-      input.addressId,
-    );
-    if (!existing) {
-      throw new AddressNotFoundError(input.addressId);
-    }
-
-    return this.addressRepository.update(
-      input.userId,
-      input.addressId,
       input.data,
     );
+    if (!updated) {
+      throw new AddressNotFoundError();
+    }
+
+    return updated;
   }
 }

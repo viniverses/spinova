@@ -12,7 +12,6 @@ export type Address = {
   state: string;
   zipCode: string;
   country: string;
-  isDefault: boolean;
 };
 
 export type CreateAddressInput = {
@@ -39,14 +38,9 @@ export type ViaCepResponse = {
   erro?: boolean | string;
 };
 
-export const getAddresses = async (): Promise<Address[]> => {
-  const { data } = await api.get<{ data: Address[] }>("/addresses");
-  return data.data;
-};
-
-export const getDefaultAddress = async (): Promise<Address | null> => {
+export const getAddress = async (): Promise<Address | null> => {
   try {
-    const { data } = await api.get<{ data: Address }>("/addresses/default");
+    const { data } = await api.get<{ data: Address }>("/address");
     return data.data;
   } catch (error: unknown) {
     if (isAxiosError(error) && error.response?.status === 404) {
@@ -59,23 +53,15 @@ export const getDefaultAddress = async (): Promise<Address | null> => {
 export const createAddress = async (
   payload: CreateAddressInput,
 ): Promise<Address> => {
-  const { data } = await api.post<{ data: Address }>("/addresses", payload);
+  const { data } = await api.post<{ data: Address }>("/address", payload);
   return data.data;
 };
 
 export const updateAddress = async (
-  id: string,
   payload: UpdateAddressInput,
 ): Promise<Address> => {
-  const { data } = await api.patch<{ data: Address }>(
-    `/addresses/${encodeURIComponent(id)}`,
-    payload,
-  );
+  const { data } = await api.patch<{ data: Address }>("/address", payload);
   return data.data;
-};
-
-export const deleteAddress = async (id: string): Promise<void> => {
-  await api.delete(`/addresses/${encodeURIComponent(id)}`);
 };
 
 export const lookupCep = async (cep: string): Promise<ViaCepResponse> => {

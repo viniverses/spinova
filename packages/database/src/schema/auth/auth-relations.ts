@@ -10,13 +10,13 @@ import { stockNotifications } from "../inventory/stock-notifications.ts";
 import { user } from "./user.ts";
 import { wishlists } from "../wishlist/wishlists.ts";
 
-export const userRelations = relations(user, ({ many }) => ({
+export const userRelations = relations(user, ({ many, one }) => ({
   sessions: many(session),
   accounts: many(account),
   wishlistEntries: many(wishlists),
   carts: many(carts),
   orders: many(orders),
-  addresses: many(addresses),
+  address: one(addresses),
   reviews: many(reviews),
   stockNotifications: many(stockNotifications),
 }));

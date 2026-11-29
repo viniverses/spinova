@@ -1,6 +1,6 @@
 import { t as Type, type Static } from "elysia";
 
-import { AddressBaseSchema } from "../../../../http/schemas/address.schemas.ts";
+import { AddressSchema } from "../../../../http/schemas/address.schemas.ts";
 import {
   DateTimeStringSchema,
   PaginationSchema,
@@ -62,7 +62,7 @@ export const OrderDetailSchema = Type.Object({
   createdAt: DateTimeStringSchema,
   itemsCount: Type.Integer({ minimum: 0 }),
   items: Type.Array(OrderItemSchema),
-  address: AddressBaseSchema,
+  address: AddressSchema,
 });
 
 export type OrderDetail = Static<typeof OrderDetailSchema>;

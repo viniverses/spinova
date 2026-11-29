@@ -20,12 +20,10 @@ export default function CheckoutScreen() {
   const router = useRouter();
 
   const checkout = useCheckoutFlow({
-    onNavigateToAddress: (addressId) =>
+    onNavigateToAddress: () =>
       router.push({
         pathname: "/address",
-        params: addressId
-          ? { id: addressId, returnTo: "/checkout" }
-          : { returnTo: "/checkout" },
+        params: { returnTo: "/checkout" },
       }),
     onOrderComplete: (params) =>
       router.replace({
@@ -73,7 +71,11 @@ export default function CheckoutScreen() {
               title="Endereço de entrega"
               icon="location"
               actionIcon={
-                checkout.hasAddress ? "create-outline" : "add-circle-outline"
+                checkout.isAddressError
+                  ? "refresh-outline"
+                  : checkout.hasAddress
+                    ? "create-outline"
+                    : "add-circle-outline"
               }
               lines={checkout.addressLines}
               onEdit={checkout.openAddress}
@@ -92,7 +94,9 @@ export default function CheckoutScreen() {
 
           <CartSummary totals={checkout.totals} className="mt-8 gap-1" />
 
-          {!checkout.hasAddress && !checkout.isAddressLoading ? (
+          {!checkout.hasAddress &&
+          !checkout.isAddressLoading &&
+          !checkout.isAddressError ? (
             <Pressable
               onPress={checkout.openAddress}
               className="mt-6 rounded-xl border border-primary/30 bg-primary/10 p-3.5"

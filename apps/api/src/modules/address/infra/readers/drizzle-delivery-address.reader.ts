@@ -1,5 +1,5 @@
 import { addresses } from "@spinova/database";
-import { asc, desc, eq } from "@spinova/database/query";
+import { eq } from "@spinova/database/query";
 import type { OrderAddressSnapshot } from "../../../../shared/contracts/order-snapshot.ts";
 import type { DeliveryAddressReader } from "../../application/ports/delivery-address-reader.interface.ts";
 import type { DatabaseTransaction } from "../../../../database/transaction.ts";
@@ -14,7 +14,6 @@ export class DrizzleDeliveryAddressReader implements DeliveryAddressReader {
       .select()
       .from(addresses)
       .where(eq(addresses.userId, userId))
-      .orderBy(desc(addresses.isDefault), asc(addresses.id))
       .limit(1);
 
     if (!address) return null;

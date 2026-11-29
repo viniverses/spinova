@@ -1,6 +1,6 @@
 import { Alert } from "react-native";
 
-import { useDefaultAddress } from "@/hooks/use-addresses";
+import { useAddress } from "@/hooks/use-address";
 import { useCart } from "@/hooks/use-cart";
 import { useCompleteCheckout } from "@/hooks/use-orders";
 import {
@@ -10,7 +10,7 @@ import {
 } from "@/utils";
 
 type UseCheckoutFlowOptions = {
-  onNavigateToAddress: (addressId?: string) => void;
+  onNavigateToAddress: () => void;
   onOrderComplete: (params: { orderId: string; total: string }) => void;
 };
 
@@ -19,10 +19,10 @@ export function useCheckoutFlow({
   onOrderComplete,
 }: UseCheckoutFlowOptions) {
   const cart = useCart();
-  const defaultAddress = useDefaultAddress();
+  const addressQuery = useAddress();
   const completeCheckout = useCompleteCheckout();
 
-  const address = defaultAddress.data;
+  const address = addressQuery.data;
   const hasAddress = Boolean(address);
 
   const totals = {
@@ -31,21 +31,45 @@ export function useCheckoutFlow({
     total: cart.data?.total ?? "0.00",
   };
 
-  const addressLines = defaultAddress.isLoading
+  const addressLines = addressQuery.isLoading
     ? ["Carregando endereço..."]
-    : address
-      ? formatAddressLines(address)
-      : ["Nenhum endereço cadastrado", "Toque para adicionar um endereço"];
+    : addressQuery.isError
+      ? [
+          "Não foi possível carregar o endereço",
+          "Toque para tentar novamente",
+        ]
+      : address
+        ? formatAddressLines(address)
+        : ["Nenhum endereço cadastrado", "Toque para adicionar um endereço"];
 
   const showEditNotice = (section: string) => {
     Alert.alert(`Editar ${section}`, "Não disponível");
   };
 
   const openAddress = () => {
-    onNavigateToAddress(address?.id);
+    if (addressQuery.isError) {
+      void addressQuery.refetch();
+      return;
+    }
+    onNavigateToAddress();
   };
 
   const finishPurchase = () => {
+    if (addressQuery.isError) {
+      Alert.alert(
+        "Erro ao carregar endereço",
+        "Não foi possível verificar seu endereço de entrega. Tente novamente.",
+        [
+          { text: "Cancelar", style: "cancel" },
+          {
+            text: "Tentar novamente",
+            onPress: () => void addressQuery.refetch(),
+          },
+        ],
+      );
+      return;
+    }
+
     if (!hasAddress) {
       Alert.alert(
         "Endereço de entrega necessário",
@@ -86,7 +110,8 @@ export function useCheckoutFlow({
   return {
     totals,
     hasAddress,
-    isAddressLoading: defaultAddress.isLoading,
+    isAddressLoading: addressQuery.isLoading,
+    isAddressError: addressQuery.isError,
     addressLines,
     isSubmitting,
     isConfirmDisabled,

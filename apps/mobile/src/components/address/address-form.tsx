@@ -8,24 +8,54 @@ import { useAddressEditor } from "@/hooks/use-address-editor";
 import type { AddressFormValues } from "@/schemas/address";
 
 function AddressFields({
-  isBusy,
+  isLoading,
+  isSaving,
+  hasLoadError,
   isSearchingCep,
   cepNotice,
   lookupCep,
+  onRetryLoad,
   onSave,
 }: {
-  isBusy: boolean;
+  isLoading: boolean;
+  isSaving: boolean;
+  hasLoadError: boolean;
   isSearchingCep: boolean;
   cepNotice: string | null;
   lookupCep: (cep: string) => void;
+  onRetryLoad: () => void;
   onSave: () => void;
 }) {
   const { control } = useFormContext<AddressFormValues>();
+  const isDisabled = isLoading || isSaving || hasLoadError;
+  const buttonLabel = isLoading
+    ? "Carregando..."
+    : isSaving
+      ? "Salvando..."
+      : "Salvar endereço";
 
   return (
     <View className="mt-6 gap-4">
+      {hasLoadError ? (
+        <View className="rounded-xl border border-error/40 bg-error/10 p-3.5">
+          <Text className="font-golos text-sm text-white">
+            Não foi possível carregar seu endereço salvo.
+          </Text>
+          <Pressable
+            onPress={onRetryLoad}
+            accessibilityRole="button"
+            accessibilityLabel="Tentar carregar endereço novamente"
+            className="mt-2 self-start"
+          >
+            <Text className="font-golos-semibold text-sm text-primary">
+              Tentar novamente
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       <AddressCepField
-        disabled={isBusy}
+        disabled={isDisabled}
         isSearching={isSearchingCep}
         notice={cepNotice}
         onLookup={lookupCep}
@@ -37,7 +67,7 @@ function AddressFields({
         label="Logradouro / Rua *"
         placeholder="Ex: Av. Paulista, Rua dos Discos"
         accessibilityLabel="Logradouro"
-        disabled={isBusy}
+        disabled={isDisabled}
       />
 
       <View className="flex-row gap-3">
@@ -49,7 +79,7 @@ function AddressFields({
             placeholder="123"
             accessibilityLabel="Número"
             keyboardType="default"
-            disabled={isBusy}
+            disabled={isDisabled}
           />
         </View>
         <View className="flex-1">
@@ -59,7 +89,7 @@ function AddressFields({
             label="Complemento"
             placeholder="Apto, Bloco (opcional)"
             accessibilityLabel="Complemento"
-            disabled={isBusy}
+            disabled={isDisabled}
           />
         </View>
       </View>
@@ -70,7 +100,7 @@ function AddressFields({
         label="Bairro"
         placeholder="Ex: Bela Vista, República"
         accessibilityLabel="Bairro"
-        disabled={isBusy}
+        disabled={isDisabled}
       />
 
       <View className="flex-row gap-3">
@@ -81,7 +111,7 @@ function AddressFields({
             label="Cidade *"
             placeholder="São Paulo"
             accessibilityLabel="Cidade"
-            disabled={isBusy}
+            disabled={isDisabled}
           />
         </View>
         <View className="flex-1">
@@ -94,7 +124,7 @@ function AddressFields({
             maxLength={2}
             autoCapitalize="characters"
             transform={(text) => text.toUpperCase()}
-            disabled={isBusy}
+            disabled={isDisabled}
           />
         </View>
       </View>
@@ -105,20 +135,18 @@ function AddressFields({
         label="Identificador do endereço *"
         placeholder="Ex: Casa, Trabalho"
         accessibilityLabel="Identificador"
-        disabled={isBusy}
+        disabled={isDisabled}
       />
 
       <Pressable
         onPress={onSave}
-        disabled={isBusy}
+        disabled={isDisabled}
         accessibilityRole="button"
         accessibilityLabel="Salvar endereço"
         className="mt-6 min-h-[50px] flex-row items-center justify-center gap-2 rounded-[11px] bg-primary px-5 active:opacity-85 disabled:bg-[#4D474E]"
       >
-        <Text className="font-sans text-xl text-white">
-          {isBusy ? "Salvando..." : "Salvar endereço"}
-        </Text>
-        {isBusy ? (
+        <Text className="font-sans text-xl text-white">{buttonLabel}</Text>
+        {isLoading || isSaving ? (
           <ActivityIndicator size="small" color="#FFFFFF" />
         ) : (
           <Ionicons name="checkmark" size={24} color="#FFFFFF" />
@@ -128,22 +156,19 @@ function AddressFields({
   );
 }
 
-export function AddressForm({
-  id,
-  onSaved,
-}: {
-  id?: string;
-  onSaved: () => void;
-}) {
-  const editor = useAddressEditor({ id, onSaved });
+export function AddressForm({ onSaved }: { onSaved: () => void }) {
+  const editor = useAddressEditor({ onSaved });
 
   return (
     <FormProvider {...editor.form}>
       <AddressFields
-        isBusy={editor.isBusy}
+        isLoading={editor.isLoading}
+        isSaving={editor.isSaving}
+        hasLoadError={editor.hasLoadError}
         isSearchingCep={editor.isSearchingCep}
         cepNotice={editor.cepNotice}
         lookupCep={editor.lookupCep}
+        onRetryLoad={editor.retryLoad}
         onSave={editor.form.handleSubmit(editor.save)}
       />
     </FormProvider>

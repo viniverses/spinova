@@ -2,7 +2,7 @@ import { t as Type, type Static } from "elysia";
 
 import { NullableStringSchema } from "./common.schemas.ts";
 
-export const AddressBaseSchema = Type.Object({
+export const AddressSchema = Type.Object({
   id: Type.String({ format: "uuid" }),
   label: Type.String(),
   street: Type.String(),
@@ -14,12 +14,5 @@ export const AddressBaseSchema = Type.Object({
   zipCode: Type.String(),
   country: Type.String(),
 });
-
-export const AddressSchema = Type.Composite([
-  AddressBaseSchema,
-  Type.Object({
-    isDefault: Type.Boolean(),
-  }),
-]);
 
 export type AddressDto = Static<typeof AddressSchema>;
