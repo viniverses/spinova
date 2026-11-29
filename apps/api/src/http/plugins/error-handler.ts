@@ -19,6 +19,26 @@ export const errorHandlerPlugin = new Elysia({
       };
     }
 
+    if (code === "NOT_FOUND") {
+      set.status = 404;
+      return {
+        error: {
+          code: "NOT_FOUND",
+          message: "The requested resource was not found.",
+        },
+      };
+    }
+
+    if (code === "PARSE") {
+      set.status = 400;
+      return {
+        error: {
+          code: "PARSE_ERROR",
+          message: "The request body could not be parsed.",
+        },
+      };
+    }
+
     if (error instanceof DomainError) return;
 
     if (error instanceof AppError) {
