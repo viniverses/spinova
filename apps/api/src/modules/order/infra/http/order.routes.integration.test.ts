@@ -101,4 +101,40 @@ describe("Order Routes Integration (Dependency Injection)", () => {
       },
     });
   });
+
+  it("returns 422 when GET /orders query parameters are invalid", async () => {
+    const deps = createOrderUseCaseMocks();
+    const app = new Elysia({ normalize: "typebox" })
+      .use(errorHandlerPlugin)
+      .use(createOrderRoutes(deps));
+
+    const response = await app.handle(
+      new Request("http://localhost/orders?page=0", {
+        headers: { authorization: "Bearer valid-token" },
+      }),
+    );
+
+    expect(response.status).toBe(422);
+    const json = await response.json();
+    expect(json.error.code).toBe("VALIDATION_ERROR");
+    expect(deps.listOrders.execute).not.toHaveBeenCalled();
+  });
+
+  it("returns 422 when GET /orders/:id receives an invalid UUID", async () => {
+    const deps = createOrderUseCaseMocks();
+    const app = new Elysia({ normalize: "typebox" })
+      .use(errorHandlerPlugin)
+      .use(createOrderRoutes(deps));
+
+    const response = await app.handle(
+      new Request("http://localhost/orders/not-a-uuid", {
+        headers: { authorization: "Bearer valid-token" },
+      }),
+    );
+
+    expect(response.status).toBe(422);
+    const json = await response.json();
+    expect(json.error.code).toBe("VALIDATION_ERROR");
+    expect(deps.findOrderById.execute).not.toHaveBeenCalled();
+  });
 });

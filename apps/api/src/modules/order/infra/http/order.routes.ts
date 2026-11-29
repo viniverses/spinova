@@ -11,6 +11,7 @@ import {
   OrderListResponseSchema,
   OrderParamsSchema,
   UnauthorizedResponseSchema,
+  ValidationErrorResponseSchema,
 } from "./order.schemas.ts";
 import { OrderPresenter } from "./presentation/order.presenter.ts";
 import { orderErrorMapper } from "./order.error-mapper.ts";
@@ -48,6 +49,7 @@ export const createOrderRoutes = (deps: OrderRoutesDependencies) => {
         response: {
           200: OrderListResponseSchema,
           401: UnauthorizedResponseSchema,
+          422: ValidationErrorResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {
@@ -74,6 +76,7 @@ export const createOrderRoutes = (deps: OrderRoutesDependencies) => {
           200: OrderDetailResponseSchema,
           401: UnauthorizedResponseSchema,
           404: NotFoundResponseSchema,
+          422: ValidationErrorResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {
