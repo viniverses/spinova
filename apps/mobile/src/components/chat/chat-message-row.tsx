@@ -1,0 +1,119 @@
+import { memo, useCallback } from "react";
+import { Platform, Share, Text, View } from "react-native";
+
+import { AgentActivity } from "@/components/beui/components/agent-activity";
+import type { CitationItem } from "@/components/beui/components/citations";
+import { ThinkingShimmer } from "@/components/beui/components/loading-states";
+import {
+  Message,
+  MessageContent,
+  MessageFooter,
+  MessageHeader,
+} from "@/components/beui/components/message";
+import {
+  MessageBubble,
+  MessageBubbleText,
+} from "@/components/beui/components/message-bubble";
+import { StreamingResponse } from "@/components/beui/components/streaming-response";
+import type { ChatMessage } from "@/services/chat";
+import { ChatMarkdown } from "./chat-markdown";
+import { ChatProductShelf } from "./chat-product-shelf";
+import { VinylCuratorAvatar } from "./vinyl-curator-avatar";
+
+export type ChatMessageRowProps = {
+  message: ChatMessage;
+  onOpenSource: (item: CitationItem) => void;
+};
+
+async function copyOrShareText(text: string) {
+  if (
+    Platform.OS === "web" &&
+    typeof navigator !== "undefined" &&
+    navigator.clipboard?.writeText
+  ) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+
+  await Share.share({ message: text });
+}
+
+export const ChatMessageRow = memo(function ChatMessageRow({
+  message,
+  onOpenSource,
+}: ChatMessageRowProps) {
+  const handleCopy = useCallback(
+    () => copyOrShareText(message.content),
+    [message.content],
+  );
+
+  if (message.role === "user") {
+    return (
+      <Message from="user" animateIn>
+        <MessageContent>
+          <MessageBubble variant="solid" position="single">
+            <MessageBubbleText className="font-golos text-[15px] leading-6">
+              {message.content}
+            </MessageBubbleText>
+          </MessageBubble>
+          <MessageFooter>{message.createdAt}</MessageFooter>
+        </MessageContent>
+      </Message>
+    );
+  }
+
+  const isStreaming = message.status === "streaming";
+  const hasActivities = (message.activities?.length ?? 0) > 0;
+  const hasText = message.content.trim().length > 0;
+
+  return (
+    <Message from="assistant" animateIn>
+      <View className="pt-0.5">
+        <VinylCuratorAvatar size={28} spinning={isStreaming} />
+      </View>
+
+      <MessageContent className="flex-1">
+        <MessageHeader>
+          <Text className="font-golos-semibold text-[11px] text-white/80">
+            Curador Spinova
+          </Text>
+          <Text className="font-golos text-[11px] text-muted">
+            {message.createdAt}
+          </Text>
+        </MessageHeader>
+
+        {hasActivities ? (
+          <AgentActivity
+            items={message.activities ?? []}
+            status={isStreaming && !hasText ? "working" : "complete"}
+            activeLabel="Consultando base Spinova…"
+            summary="Base Spinova consultada"
+            collapseOnComplete
+            className="mt-1 mb-1.5"
+          />
+        ) : null}
+
+        {isStreaming && !hasText ? (
+          <View className="py-1">
+            <ThinkingShimmer>Preparando resposta…</ThinkingShimmer>
+          </View>
+        ) : (
+          <StreamingResponse
+            status={message.status ?? "complete"}
+            sources={message.sources}
+            onOpenSource={onOpenSource}
+            onCopy={handleCopy}
+            announce={false}
+          >
+            <ChatMarkdown content={message.content} />
+          </StreamingResponse>
+        )}
+
+        {message.status === "complete" &&
+        (message.recommendedProducts?.length ?? 0) > 0 ? (
+          <ChatProductShelf products={message.recommendedProducts ?? []} />
+        ) : null}
+      </MessageContent>
+    </Message>
+  );
+});

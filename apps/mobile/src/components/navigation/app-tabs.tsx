@@ -67,5 +67,6 @@ export const AppTabs = () => (
     <Tabs.Screen name="orders" />
     <Tabs.Screen name="order/[id]" />
     <Tabs.Screen name="help/[id]" />
+    <Tabs.Screen name="chat" />
   </Tabs>
 );

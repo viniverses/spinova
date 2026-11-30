@@ -14,6 +14,7 @@ const NO_HEADER_ROUTES = new Set([
   "/cart",
   "/checkout",
   "/order-complete",
+  "/chat",
 ]);
 
 function AuthenticatedContent() {

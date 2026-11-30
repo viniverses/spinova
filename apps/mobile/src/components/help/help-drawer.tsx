@@ -6,7 +6,7 @@ import BottomSheet, {
   BottomSheetTextInput,
   BottomSheetView,
 } from "@gorhom/bottom-sheet";
-import { useRouter } from "expo-router";
+import { type Href, useRouter } from "expo-router";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -62,10 +62,10 @@ export const HelpDrawer = ({ isOpen, onClose }: HelpDrawerProps) => {
     router.push({ pathname: "/help/[id]", params: { id: topicId } });
   };
 
-  const handleSendPress = () => {
+  const handleChatPress = () => {
     bottomSheetRef.current?.close();
     onClose();
-    router.push({ pathname: "/help/[id]", params: { id: "other" } });
+    router.push("/chat" as Href);
   };
 
   if (!isOpen) return null;
@@ -164,7 +164,7 @@ export const HelpDrawer = ({ isOpen, onClose }: HelpDrawerProps) => {
         </BottomSheetScrollView>
 
         <Pressable
-          onPress={handleSendPress}
+          onPress={handleChatPress}
           accessibilityRole="button"
           accessibilityLabel="Converse com a gente"
           className="mt-4 items-center justify-center rounded-2xl bg-primary px-6 py-4 active:opacity-90"

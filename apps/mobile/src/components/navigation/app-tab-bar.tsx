@@ -32,7 +32,7 @@ export const AppTabBar = ({
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const activeRouteName = state.routes[state.index]?.name;
-  const HIDDEN_TAB_BAR_ROUTES = ["order-complete", "checkout"];
+  const HIDDEN_TAB_BAR_ROUTES = ["order-complete", "checkout", "chat"];
   if (HIDDEN_TAB_BAR_ROUTES.includes(activeRouteName ?? "")) return null;
 
   const handleTabPress = (name: string) => {

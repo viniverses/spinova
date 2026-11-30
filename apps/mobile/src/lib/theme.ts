@@ -1,4 +1,12 @@
 export const colors = {
+  background: "#000000",
+  foreground: "#FFFFFF",
+  "on-primary": "#FFFFFF",
+  border: "rgba(255, 255, 255, 0.10)",
+  "border-strong": "rgba(255, 255, 255, 0.18)",
+  destructive: "#FF6B66",
+  success: "#34D399",
+  warning: "#FBBF24",
   primary: {
     DEFAULT: "#E14842",
     foreground: "#211719",

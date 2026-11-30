@@ -1,0 +1,287 @@
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  Text,
+  View,
+} from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+
+import type { CitationItem } from "@/components/beui/components/citations";
+import { MessageGroup } from "@/components/beui/components/message";
+import {
+  MessageScroller,
+  type MessageScrollerHandle,
+} from "@/components/beui/components/message-scroller";
+import {
+  type PromptAction,
+  PromptInput,
+} from "@/components/beui/components/prompt-input";
+import { useReducedMotionPreference } from "@/components/beui/hooks/use-reduced-motion";
+import { SPRING_PRESS } from "@/components/beui/styles/motion";
+import { ChatEmptyState } from "@/components/chat/chat-empty-state";
+import { ChatMessageRow } from "@/components/chat/chat-message-row";
+import {
+  CHAT_PROMPT_BY_ID,
+  CHAT_QUICK_PROMPTS,
+} from "@/components/chat/chat-prompts";
+import { VinylCuratorAvatar } from "@/components/chat/vinyl-curator-avatar";
+import { useChat } from "@/hooks/use-chat";
+import type { ChatSource } from "@/services/chat";
+
+function TactileHeaderButton({
+  onPress,
+  accessibilityLabel,
+  className,
+  children,
+}: {
+  onPress: () => void;
+  accessibilityLabel: string;
+  className: string;
+  children: ReactNode;
+}) {
+  const reducedMotion = useReducedMotionPreference();
+  const scale = useSharedValue(1);
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={() => {
+        if (!reducedMotion) scale.value = withSpring(0.95, SPRING_PRESS);
+      }}
+      onPressOut={() => {
+        scale.value = withSpring(1, SPRING_PRESS);
+      }}
+      hitSlop={10}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+    >
+      <Animated.View style={animatedStyle} className={className}>
+        {children}
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+const COMPOSER_ACTIONS: PromptAction[] = [
+  ...CHAT_QUICK_PROMPTS.map((item) => ({
+    value: item.id,
+    label: item.label,
+    description: item.description,
+    icon: (
+      <Ionicons
+        name={item.icon}
+        size={16}
+        color={item.accent ? "#E14842" : "#FFFFFF"}
+      />
+    ),
+  })),
+  {
+    value: "orders",
+    label: "Status do último pedido",
+    description: "Acompanhe sua compra mais recente",
+    icon: <Ionicons name="receipt-outline" size={16} color="#FFFFFF" />,
+  },
+];
+
+const ACTION_PROMPTS: Record<string, string> = {
+  ...CHAT_PROMPT_BY_ID,
+  orders: "Qual o status do meu último pedido?",
+};
+
+export default function ChatScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const scrollerRef = useRef<MessageScrollerHandle>(null);
+  const [draft, setDraft] = useState("");
+
+  const {
+    messages,
+    isResponding,
+    sendMessage,
+    stopStreaming,
+    resetConversation,
+  } = useChat();
+
+  const hasMessages = messages.length > 0;
+
+  const handleBack = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/home");
+    }
+  }, [router]);
+
+  const handleSubmit = useCallback(
+    (text: string) => {
+      setDraft("");
+      void sendMessage(text);
+      requestAnimationFrame(() => {
+        scrollerRef.current?.scrollToEnd(true);
+      });
+    },
+    [sendMessage],
+  );
+
+  const handleQuickAction = useCallback(
+    (actionValue: string) => {
+      const prompt = ACTION_PROMPTS[actionValue];
+      if (!prompt) return;
+      handleSubmit(prompt);
+    },
+    [handleSubmit],
+  );
+
+  const handleOpenSource = useCallback(
+    (item: CitationItem) => {
+      const source = item as ChatSource;
+      if (source.helpTopicId) {
+        router.push({
+          pathname: "/help/[id]",
+          params: { id: source.helpTopicId },
+        });
+      }
+    },
+    [router],
+  );
+
+  const statusSubtitle = useMemo(() => {
+    if (isResponding) return "Consultando catálogo e base Spinova…";
+    return "Assistente de vinis · RAG & histórico";
+  }, [isResponding]);
+
+  return (
+    <View className="flex-1 bg-black">
+      <StatusBar style="light" />
+
+      {/* Custom slim header */}
+      <SafeAreaView
+        edges={["top", "left", "right"]}
+        className="border-b border-white/10 bg-black"
+      >
+        <View className="flex-row items-center justify-between px-4 py-3">
+          <View className="flex-1 flex-row items-center gap-3">
+            <TactileHeaderButton
+              onPress={handleBack}
+              accessibilityLabel="Voltar"
+              className="h-9 w-9 items-center justify-center rounded-full bg-surface-base"
+            >
+              <Ionicons name="chevron-back" size={20} color="#FFFFFF" />
+            </TactileHeaderButton>
+
+            <VinylCuratorAvatar size={34} spinning={isResponding} />
+
+            <View className="flex-1">
+              <Text
+                numberOfLines={1}
+                className="font-sans text-base font-bold text-white"
+              >
+                Curador Spinova
+              </Text>
+              <View className="mt-0.5 flex-row items-center gap-1.5">
+                <View
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isResponding ? "bg-primary" : "bg-success"
+                  }`}
+                />
+                <Text
+                  numberOfLines={1}
+                  className="font-golos text-xs text-muted"
+                >
+                  {statusSubtitle}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {hasMessages ? (
+            <TactileHeaderButton
+              onPress={resetConversation}
+              accessibilityLabel="Nova conversa"
+              className="ml-2 flex-row items-center gap-1.5 rounded-full border border-white/10 bg-surface-base px-3 py-1.5"
+            >
+              <Ionicons name="add" size={15} color="#FFFFFF" />
+              <Text className="font-golos-semibold text-xs text-white">
+                Nova
+              </Text>
+            </TactileHeaderButton>
+          ) : null}
+        </View>
+      </SafeAreaView>
+
+      <KeyboardAvoidingView
+        className="flex-1"
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={0}
+      >
+        {!hasMessages ? (
+          <MessageScroller
+            ref={scrollerRef}
+            className="flex-1"
+            contentContainerClassName="flex-grow px-4 pb-4"
+            showsVerticalScrollIndicator={false}
+          >
+            <ChatEmptyState onSelectPrompt={handleSubmit} />
+          </MessageScroller>
+        ) : (
+          <MessageScroller
+            ref={scrollerRef}
+            className="flex-1"
+            contentContainerClassName="px-4 pt-4 pb-6"
+            showsVerticalScrollIndicator={false}
+            followOutput
+            busy={isResponding}
+            messageCount={messages.length}
+            jumpLabel="Ir para o fim"
+            label="Conversa com o Curador Spinova"
+          >
+            <MessageGroup spacing="default">
+              {messages.map((msg) => (
+                <ChatMessageRow
+                  key={msg.id}
+                  message={msg}
+                  onOpenSource={handleOpenSource}
+                />
+              ))}
+            </MessageGroup>
+          </MessageScroller>
+        )}
+
+        {/* Docked beUI PromptInput */}
+        <View
+          className="border-t border-white/10 bg-black px-4 pt-3"
+          style={{ paddingBottom: Math.max(insets.bottom, 12) }}
+        >
+          <PromptInput
+            value={draft}
+            onValueChange={setDraft}
+            onSubmit={handleSubmit}
+            loading={isResponding}
+            onStop={stopStreaming}
+            actions={COMPOSER_ACTIONS}
+            onAction={handleQuickAction}
+            placeholder="Pergunte sobre vinis, entregas ou sugestões…"
+            accessibilityLabel="Mensagem para o Curador Spinova"
+            className="border-white/15 bg-surface-base"
+          />
+        </View>
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
