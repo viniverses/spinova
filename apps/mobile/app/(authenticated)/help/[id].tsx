@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect } from "react";
-import { BackHandler, ScrollView, Text, View } from "react-native";
+import { BackHandler, Platform, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { HelpContactCard } from "@/components/help/help-contact-card";
@@ -29,17 +29,17 @@ export default function HelpDetailScreen() {
       openHelp();
     });
 
-    const backHandler = BackHandler.addEventListener(
-      "hardwareBackPress",
-      () => {
-        handleBack();
-        return true;
-      },
-    );
+    const backHandler =
+      Platform.OS === "android"
+        ? BackHandler.addEventListener("hardwareBackPress", () => {
+            handleBack();
+            return true;
+          })
+        : null;
 
     return () => {
       unsubscribe();
-      backHandler.remove();
+      backHandler?.remove();
     };
   }, [navigation, handleBack, openHelp]);
 
