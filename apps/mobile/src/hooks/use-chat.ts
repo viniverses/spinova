@@ -215,6 +215,10 @@ export function useChat() {
         fail(
           "Não foi possível obter resposta do assistente agora. Tente novamente em instantes.",
         );
+      } finally {
+        if (abortRef.current === controller) {
+          finishResponse();
+        }
       }
     },
     [finishResponse, flushPendingDeltas, patchMessage],

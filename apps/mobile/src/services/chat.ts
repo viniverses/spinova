@@ -137,6 +137,12 @@ async function consumeSseResponse(
   } else {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
+    let completed = false;
+    const onAbort = () => {
+      void reader.cancel().catch(() => undefined);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+
     try {
       while (!finished) {
         if (signal?.aborted) {
@@ -144,7 +150,10 @@ async function consumeSseResponse(
           return finished;
         }
         const { value, done } = await reader.read();
-        if (done) break;
+        if (done) {
+          completed = true;
+          break;
+        }
         onActivity();
         sseBuffer += decoder.decode(value, { stream: true });
         flush(false);
@@ -153,11 +162,15 @@ async function consumeSseResponse(
           break;
         }
       }
-      if (!finished) {
+      if (!finished && !signal?.aborted) {
         sseBuffer += decoder.decode();
         flush(true);
       }
     } finally {
+      signal?.removeEventListener("abort", onAbort);
+      if (!completed) {
+        await reader.cancel().catch(() => undefined);
+      }
       reader.releaseLock();
     }
   }
@@ -236,7 +249,9 @@ export async function streamChatMessage(
 
     if (!response.ok) {
       const body = await response.text().catch(() => "");
-      callbacks.onError?.(extractHttpError(response.status, body));
+      if (!signal?.aborted) {
+        callbacks.onError?.(extractHttpError(response.status, body));
+      }
       return;
     }
 
@@ -261,13 +276,15 @@ export async function streamChatMessage(
         requestController.signal,
       );
     } catch {
-      if (!signal?.aborted && !terminalEventDispatched) {
-        callbacks.onError?.(
-          timedOut
-            ? "O assistente demorou demais para responder. Tente novamente em instantes."
-            : "A conexão com o assistente foi interrompida durante a resposta.",
-        );
-      }
+      // Handled below if no terminal event was dispatched and caller did not abort
+    }
+
+    if (!signal?.aborted && !terminalEventDispatched) {
+      callbacks.onError?.(
+        timedOut
+          ? "O assistente demorou demais para responder. Tente novamente em instantes."
+          : "A conexão com o assistente foi interrompida durante a resposta.",
+      );
     }
   } finally {
     clearTimeout(timer);
