@@ -127,9 +127,19 @@ describe("normalizeProductListFilters", () => {
   });
 
   describe("collection: releases and recommendations", () => {
-    it("sets section to home-releases for releases collection", () => {
+    it("sets sort to release_date_desc without restricting to a section for releases collection", () => {
       const filters = normalizeProductListFilters({ collection: "releases" });
-      expect(filters.section).toBe("home-releases");
+      expect(filters.section).toBeUndefined();
+      expect(filters.sort).toBe("release_date_desc");
+    });
+
+    it("allows explicit sort to override releases default sort", () => {
+      const filters = normalizeProductListFilters({
+        collection: "releases",
+        sort: "price_asc",
+      });
+      expect(filters.section).toBeUndefined();
+      expect(filters.sort).toBe("price_asc");
     });
 
     it("sets section to home-recommendations for recommendations", () => {
@@ -137,12 +147,13 @@ describe("normalizeProductListFilters", () => {
         collection: "recommendations",
       });
       expect(filters.section).toBe("home-recommendations");
+      expect(filters.sort).toBe("newest");
     });
 
     it("rejects a section that conflicts with its collection", () => {
       expect(() =>
         normalizeProductListFilters({
-          collection: "releases",
+          collection: "recommendations",
           section: "other-section",
         }),
       ).toThrowError(InvalidProductFilterError);

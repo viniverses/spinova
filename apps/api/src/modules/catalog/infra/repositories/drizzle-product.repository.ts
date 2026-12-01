@@ -144,7 +144,7 @@ const buildConditions = (filters: ProductListFilters) => {
   return conditions;
 };
 
-const buildOrderBy = (
+export const buildOrderBy = (
   sort: ProductListFilters["sort"],
   productSalesSubquery?: Pick<
     ReturnType<typeof createProductSalesSubquery>,
@@ -161,6 +161,12 @@ const buildOrderBy = (
     case "best_selling":
       return [
         desc(sql`coalesce(${productSalesSubquery?.unitsSold}, 0)`),
+        desc(products.createdAt),
+        asc(products.id),
+      ];
+    case "release_date_desc":
+      return [
+        sql`${albums.releaseDate} desc nulls last`,
         desc(products.createdAt),
         asc(products.id),
       ];

@@ -1115,51 +1115,14 @@
   ],
   "featuredSections": [
     {
-      "id": "b0d71e1b-7d6f-450b-ba82-2912fbee0263",
-      "slug": "home-releases",
-      "title": "Lançamentos",
-      "type": "carousel",
-      "position": 0
-    },
-    {
       "id": "44430e26-4b40-4955-822f-6a892f542f5c",
       "slug": "home-recommendations",
       "title": "Recomendações",
       "type": "carousel",
-      "position": 1
+      "position": 0
     }
   ],
   "featuredItems": [
-    {
-      "id": "bf215351-480d-5300-b311-cb45f8e7e81a",
-      "sectionId": "b0d71e1b-7d6f-450b-ba82-2912fbee0263",
-      "productId": "86d64985-e5ef-5fc8-b01d-7bbfa08cf5f0",
-      "position": 0
-    },
-    {
-      "id": "71d2a9d7-7382-5a88-aee3-999eeb770b7e",
-      "sectionId": "b0d71e1b-7d6f-450b-ba82-2912fbee0263",
-      "productId": "82713c0f-5d21-5548-a813-2af81656aca6",
-      "position": 1
-    },
-    {
-      "id": "28c642db-cefc-5bf7-b910-772c0c5041c7",
-      "sectionId": "b0d71e1b-7d6f-450b-ba82-2912fbee0263",
-      "productId": "ada3f9eb-3be6-55c4-ac68-bf7682e38207",
-      "position": 2
-    },
-    {
-      "id": "179f34e8-87de-53bd-a824-15c355959dad",
-      "sectionId": "b0d71e1b-7d6f-450b-ba82-2912fbee0263",
-      "productId": "d37422c0-58c7-5ec3-b66c-1fb2a69d9224",
-      "position": 3
-    },
-    {
-      "id": "05246cd3-6617-5de2-afb8-be01b7c2ae26",
-      "sectionId": "b0d71e1b-7d6f-450b-ba82-2912fbee0263",
-      "productId": "d7476019-2433-5afc-b070-7fd799fdbe65",
-      "position": 4
-    },
     {
       "id": "8b573289-b34e-5dc8-bcc3-f059e920226d",
       "sectionId": "44430e26-4b40-4955-822f-6a892f542f5c",

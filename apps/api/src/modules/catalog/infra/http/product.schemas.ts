@@ -100,8 +100,8 @@ export const ProductListQuerySchema = Type.Object(
         minLength: 1,
         maxLength: 100,
         description:
-          "Slug of an active curated section, such as home-releases or home-recommendations.",
-        examples: ["home-releases"],
+          "Slug of an active curated section, such as home-recommendations.",
+        examples: ["home-recommendations"],
       }),
     ),
     collection: Type.Optional(
@@ -130,6 +130,7 @@ export const ProductListQuerySchema = Type.Object(
       Type.Union(
         [
           Type.Literal("newest"),
+          Type.Literal("release_date_desc"),
           Type.Literal("price_asc"),
           Type.Literal("price_desc"),
           Type.Literal("title_asc"),

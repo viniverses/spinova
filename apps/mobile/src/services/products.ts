@@ -11,7 +11,12 @@ export type ProductCollection =
   | "releases"
   | "recommendations";
 export type ProductSort =
-  "newest" | "price_asc" | "price_desc" | "title_asc" | "best_selling";
+  | "newest"
+  | "release_date_desc"
+  | "price_asc"
+  | "price_desc"
+  | "title_asc"
+  | "best_selling";
 
 export type ProductListParams = {
   page?: number;

@@ -84,11 +84,7 @@ export const normalizeProductListFilters = (
   }
 
   const collectionSection =
-    input.collection === "releases"
-      ? "home-releases"
-      : input.collection === "recommendations"
-        ? "home-recommendations"
-        : undefined;
+    input.collection === "recommendations" ? "home-recommendations" : undefined;
 
   if (
     collectionSection !== undefined &&
@@ -104,9 +100,11 @@ export const normalizeProductListFilters = (
   const collectionSort =
     input.collection === "bestsellers"
       ? "best_selling"
-      : input.collection === "new"
-        ? "newest"
-        : undefined;
+      : input.collection === "releases"
+        ? "release_date_desc"
+        : input.collection === "new"
+          ? "newest"
+          : undefined;
 
   return {
     page: input.page ?? 1,

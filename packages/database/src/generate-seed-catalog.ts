@@ -20,7 +20,7 @@ import type {
 
 type ProductFormat = NewProduct["format"];
 type ProductEdition = NewProduct["edition"];
-type FeaturedSectionSlug = "home-releases" | "home-recommendations";
+type FeaturedSectionSlug = "home-recommendations";
 
 interface AlbumInputObject {
   url: string;
@@ -102,7 +102,6 @@ const DEFAULT_OUTPUT_PATH = path.join(__dirname, "seed-catalog.json");
 const SPINOVA_UUID_NAMESPACE = "6ba7b810-9dad-11d1-80b4-00c04fd430c8";
 
 const SECTION_ID = {
-  home_releases: "b0d71e1b-7d6f-450b-ba82-2912fbee0263",
   home_recommendations: "44430e26-4b40-4955-822f-6a892f542f5c",
 } as const;
 
@@ -851,68 +850,31 @@ function buildSnapshot(
 
   const featuredSections: NewFeaturedSection[] = [
     {
-      id: SECTION_ID.home_releases,
-      slug: "home-releases",
-      title: "Lançamentos",
-      type: "carousel",
-      position: 0,
-    },
-    {
       id: SECTION_ID.home_recommendations,
       slug: "home-recommendations",
       title: "Recomendações",
       type: "carousel",
-      position: 1,
+      position: 0,
     },
   ];
-
-  const explicitReleases = entriesForFeatured
-    .filter((entry) => entry.explicitSections?.includes("home-releases"))
-    .map((entry) => entry.productId);
-
-  const releaseProductIds =
-    explicitReleases.length > 0
-      ? explicitReleases
-      : [...entriesForFeatured]
-          .sort((a, b) =>
-            (b.releaseDate ?? "0000-00-00").localeCompare(
-              a.releaseDate ?? "0000-00-00",
-            ),
-          )
-          .slice(0, Math.min(5, entriesForFeatured.length))
-          .map((entry) => entry.productId);
 
   const explicitRecommendations = entriesForFeatured
     .filter((entry) => entry.explicitSections?.includes("home-recommendations"))
     .map((entry) => entry.productId);
 
-  const releaseSet = new Set(releaseProductIds);
-  const nonReleaseIds = entriesForFeatured
-    .map((entry) => entry.productId)
-    .filter((id) => !releaseSet.has(id));
-
   const recommendationProductIds =
     explicitRecommendations.length > 0
       ? explicitRecommendations
-      : (nonReleaseIds.length > 0
-          ? nonReleaseIds
-          : entriesForFeatured.map((entry) => entry.productId)
-        ).slice(0, 8);
+      : entriesForFeatured.map((entry) => entry.productId).slice(0, 8);
 
-  const featuredItems: NewFeaturedItem[] = [
-    ...releaseProductIds.map((productId, position) => ({
-      id: uuidv5(`featured:${SECTION_ID.home_releases}:${productId}`),
-      sectionId: SECTION_ID.home_releases,
-      productId,
-      position,
-    })),
-    ...recommendationProductIds.map((productId, position) => ({
+  const featuredItems: NewFeaturedItem[] = recommendationProductIds.map(
+    (productId, position) => ({
       id: uuidv5(`featured:${SECTION_ID.home_recommendations}:${productId}`),
       sectionId: SECTION_ID.home_recommendations,
       productId,
       position,
-    })),
-  ];
+    }),
+  );
 
   const sources = [...new Set(resolved.map((item) => item.spotify.source))];
 

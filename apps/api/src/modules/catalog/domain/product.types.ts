@@ -66,5 +66,11 @@ export interface ProductListFilters {
   isImported?: boolean;
   onSale?: boolean;
   hasSales?: boolean;
-  sort: "newest" | "price_asc" | "price_desc" | "title_asc" | "best_selling";
+  sort:
+    | "newest"
+    | "release_date_desc"
+    | "price_asc"
+    | "price_desc"
+    | "title_asc"
+    | "best_selling";
 }
