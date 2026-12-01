@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   Image,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -146,6 +147,7 @@ function SourceCard({
   onClose: () => void;
 }) {
   const window = useWindowDimensions();
+  const cardSurface = useResolveClassNames("bg-background border-border");
   const [present, setPresent] = useState(visible);
   const [height, setHeight] = useState(0);
   const progress = useSharedValue(0);
@@ -206,7 +208,16 @@ function SourceCard({
             left,
             top,
             width,
-            transformOrigin: [originX, above ? "100%" : "0%", 0],
+            backgroundColor: cardSurface.backgroundColor,
+            borderColor: cardSurface.borderColor,
+            borderWidth: 1,
+            borderRadius: 16,
+            padding: 12,
+            gap: 12,
+            transformOrigin:
+              Platform.OS === "web"
+                ? `${originX}px ${above ? "100%" : "0%"}`
+                : [originX, above ? "100%" : "0%", 0],
           },
           style,
         ]}

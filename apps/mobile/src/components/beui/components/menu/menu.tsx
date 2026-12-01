@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import {
+  Platform,
   Pressable,
   type PressableProps,
   ScrollView,
@@ -426,11 +427,17 @@ function MenuItemRow({
     select: () => onSelect?.(),
     closes: closeOnSelect,
   });
+  const handleSelect = () => {
+    if (disabled) return;
+    onSelect?.();
+    if (closeOnSelect) setOpen(false);
+  };
+
   return (
     <Animated.View
       onLayout={onLayout}
       style={style}
-      accessible
+      accessible={Platform.OS !== "web"}
       accessibilityRole="menuitem"
       accessibilityLabel={
         accessibilityLabel ??
@@ -438,13 +445,20 @@ function MenuItemRow({
       }
       accessibilityHint={body.description}
       accessibilityState={{ disabled }}
-      onAccessibilityTap={() => {
-        if (disabled) return;
-        onSelect?.();
-        if (closeOnSelect) setOpen(false);
-      }}
+      onAccessibilityTap={handleSelect}
     >
-      <ItemBody disabled={disabled} {...body} />
+      {Platform.OS === "web" ? (
+        <Pressable
+          disabled={disabled}
+          onPress={handleSelect}
+          accessibilityRole="menuitem"
+          className="rounded-xl hover:bg-white/5 active:bg-white/10"
+        >
+          <ItemBody disabled={disabled} {...body} />
+        </Pressable>
+      ) : (
+        <ItemBody disabled={disabled} {...body} />
+      )}
     </Animated.View>
   );
 }
@@ -781,6 +795,7 @@ function Highlight({
   slots: SharedValue<Slot[]>;
   highlight: SharedValue<number>;
 }) {
+  const { backgroundColor } = useResolveClassNames("bg-foreground/5");
   const top = useSharedValue(0);
   const height = useSharedValue(0);
   const opacity = useSharedValue(0);
@@ -807,7 +822,7 @@ function Highlight({
   return (
     <Animated.View
       pointerEvents="none"
-      style={[styles.highlight, style]}
+      style={[styles.highlight, { backgroundColor }, style]}
       className="bg-foreground/5"
     />
   );
@@ -884,6 +899,10 @@ export function MenuContent({
     back,
     stack,
   } = useMenuContext("MenuContent");
+  const { backgroundColor: scrimBg } = useResolveClassNames("bg-foreground/5");
+  const panelSurface = useResolveClassNames(
+    `bg-background border-border ${className}`,
+  );
   const window = useWindowDimensions();
   const [present, setPresent] = useState(open);
   const [contentHeight, setContentHeight] = useState(0);
@@ -991,28 +1010,39 @@ export function MenuContent({
         tap,
       );
 
-  const list = (
-    <GestureDetector gesture={choose}>
-      <View
-        collapsable={false}
-        onLayout={({ nativeEvent }) =>
-          setContentHeight(nativeEvent.layout.height)
-        }
-      >
+  const listBody = (
+    <View
+      collapsable={false}
+      onLayout={({ nativeEvent }) =>
+        setContentHeight(nativeEvent.layout.height)
+      }
+    >
+      {Platform.OS !== "web" ? (
         <Highlight slots={slots} highlight={highlight} />
-        <PageSlide page={page} direction={direction} reduce={reduce}>
-          {children}
-        </PageSlide>
-      </View>
-    </GestureDetector>
+      ) : null}
+      <PageSlide page={page} direction={direction} reduce={reduce}>
+        {children}
+      </PageSlide>
+    </View>
   );
+
+  const list =
+    Platform.OS === "web" ? (
+      listBody
+    ) : (
+      <GestureDetector gesture={choose}>{listBody}</GestureDetector>
+    );
 
   return (
     <Overlay
       onRequestClose={() => (stack.length > 0 ? back() : setOpen(false))}
     >
       <Animated.View
-        style={[StyleSheet.absoluteFill, scrimStyle]}
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: scrimBg },
+          scrimStyle,
+        ]}
         className="bg-foreground/5"
       >
         <Pressable
@@ -1031,7 +1061,15 @@ export function MenuContent({
             left,
             top,
             width,
-            transformOrigin: [originX, placeBelow ? "0%" : "100%", 0],
+            backgroundColor: panelSurface.backgroundColor,
+            borderColor: panelSurface.borderColor,
+            borderWidth: 1,
+            borderRadius: 16,
+            padding: 6,
+            transformOrigin:
+              Platform.OS === "web"
+                ? `${originX}px ${placeBelow ? "0%" : "100%"}`
+                : [originX, placeBelow ? "0%" : "100%", 0],
           },
           panelStyle,
         ]}

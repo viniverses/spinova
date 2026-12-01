@@ -12,6 +12,7 @@ export interface AppRouteModules {
   orderRoutes: AnyElysia;
   checkoutRoutes: AnyElysia;
   addressRoutes: AnyElysia;
+  chatRoutes: AnyElysia;
 }
 
 export interface AppDependencies {
@@ -27,6 +28,7 @@ export const createApp = ({ authHandler, routeModules }: AppDependencies) => {
     orderRoutes,
     checkoutRoutes,
     addressRoutes,
+    chatRoutes,
   } = routeModules;
 
   return new Elysia({ normalize: "typebox" })
@@ -40,5 +42,6 @@ export const createApp = ({ authHandler, routeModules }: AppDependencies) => {
     .use(cartRoutes)
     .use(orderRoutes)
     .use(checkoutRoutes)
-    .use(addressRoutes);
+    .use(addressRoutes)
+    .use(chatRoutes);
 };

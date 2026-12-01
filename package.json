@@ -7,7 +7,11 @@
     "lint": "turbo run lint",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "check-types": "turbo run check-types",
-    "test": "turbo run test"
+    "test": "turbo run test",
+    "ollama:up": "docker compose up -d ollama",
+    "ollama:up:gpu": "docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d ollama",
+    "ollama:pull": "docker compose exec ollama ollama pull qwen2.5:7b && docker compose exec ollama ollama pull nomic-embed-text",
+    "ollama:down": "docker compose down"
   },
   "devDependencies": {
     "prettier": "3.9.6",

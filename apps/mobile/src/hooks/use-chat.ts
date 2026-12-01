@@ -1,191 +1,296 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { AgentActivityItem } from "@/components/beui/components/agent-activity";
-import {
-  type ChatMessage,
-  sendChatMessage,
-} from "@/services/chat";
+import { type ChatMessage, streamChatMessage } from "@/services/chat";
 
-function createId(prefix: string): string {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-}
+const MAX_HISTORY_MESSAGES = 6;
+const MAX_HISTORY_CONTENT_LENGTH = 8000;
+const DELTA_FLUSH_MS = 32;
 
-function formatTime(date: Date): string {
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${hours}:${minutes}`;
-}
+const createId = (prefix: string) =>
+  `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-const INITIAL_THINKING_ACTIVITY: AgentActivityItem[] = [
-  {
-    id: "step-retrieve",
-    type: "step",
-    label: "Consultando base Spinova e histórico...",
-    status: "active",
-  },
-];
+const formatTime = (date: Date) =>
+  `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+
+const completeSteps = (
+  items: AgentActivityItem[] | undefined,
+  exceptId?: string,
+): AgentActivityItem[] =>
+  (items ?? []).map((item) =>
+    item.type === "step" && item.status === "active" && item.id !== exceptId
+      ? { ...item, status: "complete" as const }
+      : item,
+  );
+
+const mergeActivity = (
+  current: AgentActivityItem[] | undefined,
+  incoming: AgentActivityItem,
+): AgentActivityItem[] => {
+  const list = completeSteps(current, incoming.id);
+  const idx = list.findIndex((item) => item.id === incoming.id);
+  if (idx < 0) return [...list, incoming];
+  return list.map((item, i) => (i === idx ? incoming : item));
+};
+
+const buildValidHistory = (
+  messages: ChatMessage[],
+): Array<{ role: ChatMessage["role"]; content: string }> => {
+  const pairs: Array<{ role: ChatMessage["role"]; content: string }> = [];
+
+  for (let i = 0; i < messages.length - 1; i += 1) {
+    const userMsg = messages[i];
+    const assistantMsg = messages[i + 1];
+    if (
+      userMsg?.role === "user" &&
+      assistantMsg?.role === "assistant" &&
+      assistantMsg.status === "complete" &&
+      !assistantMsg.interrupted &&
+      userMsg.content.trim().length > 0 &&
+      assistantMsg.content.trim().length > 0
+    ) {
+      pairs.push(
+        {
+          role: "user",
+          content: userMsg.content.trim().slice(0, MAX_HISTORY_CONTENT_LENGTH),
+        },
+        {
+          role: "assistant",
+          content: assistantMsg.content
+            .trim()
+            .slice(0, MAX_HISTORY_CONTENT_LENGTH),
+        },
+      );
+      i += 1;
+    }
+  }
+
+  return pairs.slice(-MAX_HISTORY_MESSAGES);
+};
 
 export function useChat() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isResponding, setIsResponding] = useState(false);
 
-  const streamTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const activeAssistantIdRef = useRef<string | null>(null);
-  const cancelledRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const activeIdRef = useRef<string | null>(null);
+  const pendingDeltaRef = useRef("");
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
   messagesRef.current = messages;
 
-  const clearStreamTimer = useCallback(() => {
-    if (streamTimerRef.current) {
-      clearInterval(streamTimerRef.current);
-      streamTimerRef.current = null;
+  const patchMessage = useCallback(
+    (id: string, updater: (msg: ChatMessage) => ChatMessage) => {
+      setMessages((prev) => prev.map((m) => (m.id === id ? updater(m) : m)));
+    },
+    [],
+  );
+
+  const flushPendingDeltas = useCallback(
+    (assistantId: string) => {
+      if (flushTimerRef.current) {
+        clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+      const buffered = pendingDeltaRef.current;
+      if (!buffered) return;
+      pendingDeltaRef.current = "";
+      patchMessage(assistantId, (msg) => ({
+        ...msg,
+        content: msg.content + buffered,
+        activities: completeSteps(msg.activities),
+      }));
+    },
+    [patchMessage],
+  );
+
+  const finishResponse = useCallback(() => {
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
     }
+    pendingDeltaRef.current = "";
+    abortRef.current = null;
+    activeIdRef.current = null;
+    setIsResponding(false);
   }, []);
 
-  useEffect(() => clearStreamTimer, [clearStreamTimer]);
+  useEffect(
+    () => () => {
+      if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+      abortRef.current?.abort();
+    },
+    [],
+  );
 
   const stopStreaming = useCallback(() => {
-    cancelledRef.current = true;
-    clearStreamTimer();
+    const activeId = activeIdRef.current;
+    abortRef.current?.abort();
 
-    const activeId = activeAssistantIdRef.current;
     if (activeId) {
-      setMessages((prev) =>
-        prev.map((msg) =>
-          msg.id === activeId
-            ? {
-                ...msg,
-                content:
-                  msg.content.trim().length > 0
-                    ? msg.content
-                    : "Resposta interrompida.",
-                status: "complete",
-              }
-            : msg,
-        ),
-      );
-      activeAssistantIdRef.current = null;
+      flushPendingDeltas(activeId);
+      patchMessage(activeId, (msg) => ({
+        ...msg,
+        content: msg.content.trim() || "Resposta interrompida.",
+        status: "complete",
+        interrupted: true,
+        activities: completeSteps(msg.activities),
+      }));
     }
 
-    setIsResponding(false);
-  }, [clearStreamTimer]);
+    finishResponse();
+  }, [finishResponse, flushPendingDeltas, patchMessage]);
+
+  const startStream = useCallback(
+    async (
+      text: string,
+      historyMessages: ChatMessage[],
+      assistantId: string,
+    ) => {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      activeIdRef.current = assistantId;
+      pendingDeltaRef.current = "";
+      setIsResponding(true);
+
+      const history = buildValidHistory(historyMessages);
+
+      const updateAssistant = (updater: (msg: ChatMessage) => ChatMessage) => {
+        if (!controller.signal.aborted) patchMessage(assistantId, updater);
+      };
+
+      const fail = (errorMessage: string) => {
+        if (controller.signal.aborted) return;
+        flushPendingDeltas(assistantId);
+        updateAssistant((msg) => ({
+          ...msg,
+          content: msg.content.trim()
+            ? `${msg.content}\n\n_${errorMessage}_`
+            : errorMessage,
+          status: "error",
+          activities: completeSteps(msg.activities),
+        }));
+        finishResponse();
+      };
+
+      try {
+        await streamChatMessage(
+          { message: text, history },
+          {
+            onActivity: (activity) =>
+              updateAssistant((msg) => ({
+                ...msg,
+                activities: mergeActivity(msg.activities, activity),
+              })),
+            onDelta: (chunk) => {
+              if (controller.signal.aborted) return;
+              pendingDeltaRef.current += chunk;
+              if (!flushTimerRef.current) {
+                flushTimerRef.current = setTimeout(() => {
+                  if (!controller.signal.aborted) {
+                    flushPendingDeltas(assistantId);
+                  }
+                }, DELTA_FLUSH_MS);
+              }
+            },
+            onSources: (sources) =>
+              updateAssistant((msg) => ({ ...msg, sources })),
+            onProducts: (recommendedProducts) =>
+              updateAssistant((msg) => ({ ...msg, recommendedProducts })),
+            onDone: () => {
+              if (controller.signal.aborted) return;
+              flushPendingDeltas(assistantId);
+              updateAssistant((msg) => ({
+                ...msg,
+                status: "complete",
+                activities: completeSteps(msg.activities),
+              }));
+              finishResponse();
+            },
+            onError: fail,
+          },
+          controller.signal,
+        );
+      } catch {
+        fail(
+          "Não foi possível obter resposta do assistente agora. Tente novamente em instantes.",
+        );
+      }
+    },
+    [finishResponse, flushPendingDeltas, patchMessage],
+  );
 
   const sendMessage = useCallback(
     async (rawText: string) => {
       const text = rawText.trim();
-      if (!text || isResponding) return;
-
-      cancelledRef.current = false;
-      clearStreamTimer();
+      if (!text || activeIdRef.current) return;
 
       const now = new Date();
-      const userMessage: ChatMessage = {
-        id: createId("user"),
-        role: "user",
-        content: text,
-        createdAt: formatTime(now),
-      };
-
       const assistantId = createId("assistant");
-      activeAssistantIdRef.current = assistantId;
+      const priorMessages = messagesRef.current;
 
-      const placeholderAssistant: ChatMessage = {
-        id: assistantId,
-        role: "assistant",
-        content: "",
-        createdAt: formatTime(now),
-        status: "streaming",
-        activities: INITIAL_THINKING_ACTIVITY,
-        sources: [],
-        recommendedProducts: [],
-      };
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: createId("user"),
+          role: "user",
+          content: text,
+          createdAt: formatTime(now),
+        },
+        {
+          id: assistantId,
+          role: "assistant",
+          content: "",
+          createdAt: formatTime(now),
+          status: "streaming",
+          activities: [],
+          sources: [],
+          recommendedProducts: [],
+        },
+      ]);
 
-      const history = messagesRef.current.slice(-10).map((m) => ({
-        role: m.role,
-        content: m.content,
-      }));
-
-      setMessages((prev) => [...prev, userMessage, placeholderAssistant]);
-      setIsResponding(true);
-
-      try {
-        const result = await sendChatMessage({
-          message: text,
-          history,
-        });
-
-        if (cancelledRef.current) return;
-
-        // Update activity trace before streaming words
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === assistantId
-              ? {
-                  ...msg,
-                  activities: result.activities,
-                }
-              : msg,
-          ),
-        );
-
-        // Smooth progressive text reveal so StreamingResponse feels alive
-        const fullReply = result.reply;
-        const words = fullReply.split(/(\s+)/);
-        let cursor = 0;
-
-        streamTimerRef.current = setInterval(() => {
-          if (cancelledRef.current) {
-            clearStreamTimer();
-            return;
-          }
-
-          cursor = Math.min(words.length, cursor + 4);
-          const partial = words.slice(0, cursor).join("");
-          const done = cursor >= words.length;
-
-          setMessages((prev) =>
-            prev.map((msg) =>
-              msg.id === assistantId
-                ? {
-                    ...msg,
-                    content: partial,
-                    status: done ? "complete" : "streaming",
-                    sources: done ? result.sources : msg.sources,
-                    recommendedProducts: done
-                      ? result.recommendedProducts
-                      : msg.recommendedProducts,
-                  }
-                : msg,
-            ),
-          );
-
-          if (done) {
-            clearStreamTimer();
-            activeAssistantIdRef.current = null;
-            setIsResponding(false);
-          }
-        }, 28);
-      } catch {
-        if (cancelledRef.current) return;
-
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === assistantId
-              ? {
-                  ...msg,
-                  content:
-                    "Não foi possível obter resposta do assistente agora. Tente novamente em instantes.",
-                  status: "error",
-                  activities: [],
-                }
-              : msg,
-          ),
-        );
-        activeAssistantIdRef.current = null;
-        setIsResponding(false);
-      }
+      await startStream(text, priorMessages, assistantId);
     },
-    [clearStreamTimer, isResponding],
+    [startStream],
+  );
+
+  const retryMessage = useCallback(
+    async (assistantMessageId: string) => {
+      if (activeIdRef.current) return;
+
+      const current = messagesRef.current;
+      const idx = current.findIndex(
+        (m) => m.id === assistantMessageId && m.role === "assistant",
+      );
+      if (idx <= 0) return;
+
+      const userMsg = current[idx - 1];
+      if (!userMsg || userMsg.role !== "user") return;
+
+      const text = userMsg.content.trim();
+      if (!text) return;
+
+      const now = new Date();
+      const assistantId = createId("assistant");
+      const priorMessages = current.slice(0, idx - 1);
+
+      setMessages([
+        ...current.slice(0, idx),
+        {
+          id: assistantId,
+          role: "assistant",
+          content: "",
+          createdAt: formatTime(now),
+          status: "streaming",
+          activities: [],
+          sources: [],
+          recommendedProducts: [],
+        },
+      ]);
+
+      await startStream(text, priorMessages, assistantId);
+    },
+    [startStream],
   );
 
   const resetConversation = useCallback(() => {
@@ -197,6 +302,7 @@ export function useChat() {
     messages,
     isResponding,
     sendMessage,
+    retryMessage,
     stopStreaming,
     resetConversation,
   };

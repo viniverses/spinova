@@ -1,5 +1,6 @@
 import { type ReactNode, type Ref, useContext, useEffect } from "react";
 import {
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -90,7 +91,12 @@ export function Message({
         style={[
           styles.row,
           user && styles.reverse,
-          { transformOrigin: [user ? "100%" : "0%", "100%", 0] },
+          {
+            transformOrigin:
+              Platform.OS === "web"
+                ? `${user ? "100%" : "0%"} 100%`
+                : [user ? "100%" : "0%", "100%", 0],
+          },
           animatedStyle,
           style,
         ]}

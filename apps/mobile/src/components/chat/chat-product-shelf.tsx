@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -44,53 +44,52 @@ function ChatProductCard({ product }: { product: ChatRecommendedProduct }) {
       accessibilityRole="button"
       accessibilityLabel={`${product.title} de ${product.artist.name}`}
     >
-      <Animated.View
-        style={[animatedStyle, { width: 156 }]}
-        className="overflow-hidden rounded-2xl border border-white/10 bg-surface-base"
-      >
-        <View className="aspect-square w-full bg-surface-elevated">
-          {product.image?.url ? (
-            <Image
-              source={{ uri: product.image.url }}
-              contentFit="cover"
-              style={{ width: "100%", height: "100%" }}
-              transition={180}
-            />
-          ) : (
-            <View className="flex-1 items-center justify-center">
-              <Ionicons name="disc-outline" size={32} color="#777179" />
-            </View>
-          )}
+      <Animated.View style={[animatedStyle, { width: 156 }]}>
+        <View className="overflow-hidden rounded-2xl border border-white/10 bg-surface-base">
+          <View className="aspect-square w-full bg-surface-elevated">
+            {product.image?.url ? (
+              <Image
+                source={{ uri: product.image.url }}
+                contentFit="cover"
+                style={{ width: "100%", height: "100%" }}
+                transition={180}
+              />
+            ) : (
+              <View className="flex-1 items-center justify-center">
+                <Ionicons name="disc-outline" size={32} color="#777179" />
+              </View>
+            )}
 
-          {product.edition !== "standard" ? (
-            <View className="absolute left-2 top-2 rounded-full bg-black/75 px-2 py-0.5">
-              <Text className="font-golos-semibold text-[10px] text-white">
-                {EDITION_LABEL[product.edition]}
-              </Text>
-            </View>
-          ) : null}
-        </View>
+            {product.edition !== "standard" ? (
+              <View className="absolute left-2 top-2 rounded-full bg-black/75 px-2 py-0.5">
+                <Text className="font-golos-semibold text-[10px] text-white">
+                  {EDITION_LABEL[product.edition]}
+                </Text>
+              </View>
+            ) : null}
+          </View>
 
-        <View className="p-3">
-          <Text
-            numberOfLines={1}
-            className="font-sans text-xs font-bold text-white"
-          >
-            {product.title}
-          </Text>
-          <Text
-            numberOfLines={1}
-            className="mt-0.5 font-golos text-[11px] text-muted"
-          >
-            {product.artist.name}
-          </Text>
-
-          <View className="mt-2 flex-row items-center justify-between">
-            <Text className="font-golos-semibold text-xs text-white">
-              {formatCurrency(product.price)}
+          <View className="p-3">
+            <Text
+              numberOfLines={1}
+              className="font-sans text-xs font-bold text-white"
+            >
+              {product.title}
             </Text>
-            <View className="h-6 w-6 items-center justify-center rounded-full bg-primary/15">
-              <Ionicons name="arrow-forward" size={12} color="#E14842" />
+            <Text
+              numberOfLines={1}
+              className="mt-0.5 font-golos text-[11px] text-muted"
+            >
+              {product.artist.name}
+            </Text>
+
+            <View className="mt-2 flex-row items-center justify-between">
+              <Text className="font-golos-semibold text-xs text-white">
+                {formatCurrency(product.price)}
+              </Text>
+              <View className="h-6 w-6 items-center justify-center rounded-full bg-primary/15">
+                <Ionicons name="arrow-forward" size={12} color="#E14842" />
+              </View>
             </View>
           </View>
         </View>
@@ -107,11 +106,12 @@ export function ChatProductShelf({
   if (products.length === 0) return null;
 
   return (
-    <View className="mt-3">
+    <View className="mt-3 w-full">
       <ScrollView
         horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 10, paddingRight: 8 }}
+        nestedScrollEnabled
+        showsHorizontalScrollIndicator={Platform.OS === "web"}
+        contentContainerStyle={{ gap: 10, paddingRight: 16 }}
       >
         {products.map((product) => (
           <ChatProductCard key={product.id} product={product} />

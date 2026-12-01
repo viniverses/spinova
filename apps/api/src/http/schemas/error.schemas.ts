@@ -29,6 +29,10 @@ export const ValidationErrorResponseSchema = createErrorResponseSchema(
   "One or more request parameters failed validation.",
 );
 
+export const TooManyRequestsResponseSchema = createErrorResponseSchema(
+  "Too many requests sent in a short period of time.",
+);
+
 export const InternalServerErrorResponseSchema = createErrorResponseSchema(
   "An unexpected error occurred while processing the request.",
 );

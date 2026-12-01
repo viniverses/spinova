@@ -30,4 +30,5 @@ export * from "./store-relations.ts";
 export * from "./inventory/stock-notifications.ts";
 export * from "./auth/user.ts";
 export * from "./auth/verification.ts";
+export * from "./knowledge/knowledge-chunks.ts";
 export * from "./wishlist/wishlists.ts";

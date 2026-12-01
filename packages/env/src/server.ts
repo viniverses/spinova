@@ -12,6 +12,15 @@ export const serverEnvSchema = z.object({
   BETTER_AUTH_URL: z.url(),
   WEB_APP_URL: z.url().optional(),
   DATABASE_URL: z.url(),
+  OLLAMA_BASE_URL: z.url().default("http://localhost:11434"),
+  OLLAMA_MODEL: z.string().trim().min(1).default("qwen2.5:7b"),
+  OLLAMA_EMBED_MODEL: z.string().trim().min(1).default("nomic-embed-text"),
+  OLLAMA_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    .max(300_000)
+    .default(60_000),
 });
 
 export const env = parseEnv(serverEnvSchema, process.env);

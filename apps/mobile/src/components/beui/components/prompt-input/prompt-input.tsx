@@ -1,5 +1,6 @@
 import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -136,8 +137,10 @@ function RoundButton({
         scale.value = withSpring(1, SPRING_PRESS);
       }}
     >
-      <Animated.View style={[styles.round, style]} className={className}>
-        {children}
+      <Animated.View style={style}>
+        <View style={styles.round} className={className}>
+          {children}
+        </View>
       </Animated.View>
     </Pressable>
   );
@@ -277,6 +280,7 @@ export function PromptInput({
   const { color: onPrimary } = useResolveClassNames("text-on-primary");
   const { color: foreground } = useResolveClassNames("text-foreground");
   const { color: muted } = useResolveClassNames("text-muted");
+  const surfaceResolved = useResolveClassNames(`bg-surface ${className}`);
 
   const trimmed = value.trim();
   const canSubmit =
@@ -291,9 +295,11 @@ export function PromptInput({
     Math.max(LINE_HEIGHT, contentHeight),
   );
   const inner = Math.max(0, width - SURFACE_PADDING * 2);
-  const inlineWidth =
-    inner - (hasMenu ? BUTTON : 0) - BUTTON - 4 - INLINE_INSET * 2;
-  const wideWidth = inner - WIDE_INSET * 2;
+  const inlineWidth = Math.max(
+    0,
+    inner - (hasMenu ? BUTTON : 0) - BUTTON - 4 - INLINE_INSET * 2,
+  );
+  const wideWidth = Math.max(0, inner - WIDE_INSET * 2);
   // A zero-width space keeps a trailing newline's line in the measurement.
   const mirror = `${value}\u200b`;
   const selectedModel = models.find((entry) => entry.value === model);
@@ -355,7 +361,7 @@ export function PromptInput({
               ? `Add to prompt, model ${selectedModel.label}`
               : "Add to prompt"
           }
-          disabled={disabled}
+          disabled={disabled || loading}
           onPressIn={() => {
             if (!reduce) plusScale.value = withSpring(0.9, SPRING_PRESS);
           }}
@@ -363,13 +369,15 @@ export function PromptInput({
             plusScale.value = withSpring(1, SPRING_PRESS);
           }}
         >
-          <Animated.View
-            style={[styles.round, plusPressStyle]}
-            className={menuOpen ? "bg-foreground/10" : ""}
-          >
-            <Animated.View style={plusStyle}>
-              <PlusGlyph size={20} color={foreground} strokeWidth={1.8} />
-            </Animated.View>
+          <Animated.View style={plusPressStyle}>
+            <View
+              style={styles.round}
+              className={menuOpen ? "bg-foreground/10" : ""}
+            >
+              <Animated.View style={plusStyle}>
+                <PlusGlyph size={20} color={foreground} strokeWidth={1.8} />
+              </Animated.View>
+            </View>
           </Animated.View>
         </MenuTrigger>
         <MenuContent align="start">
@@ -464,33 +472,80 @@ export function PromptInput({
   );
 
   const field = (
-    <TextInput
-      ref={ref}
-      multiline
-      value={value}
-      onChangeText={setValue}
-      editable={!disabled}
-      placeholder={placeholder}
-      accessibilityLabel={accessibilityLabel}
-      scrollEnabled={contentHeight > maxRows * LINE_HEIGHT}
-      placeholderTextColor={muted}
-      cursorColor={foreground}
-      selectionColor={foreground}
-      className="text-[16px] text-foreground"
-      style={[
-        styles.field,
-        { height: fieldHeight + FIELD_PADDING * 2 },
-        expanded ? styles.fieldWide : styles.fieldInline,
-      ]}
-      {...inputProps}
-    />
+    <View
+      style={expanded ? styles.fieldWideWrapper : styles.fieldInlineWrapper}
+    >
+      <TextInput
+        ref={ref}
+        multiline
+        value={value}
+        onChangeText={setValue}
+        editable={!disabled}
+        accessibilityLabel={accessibilityLabel}
+        scrollEnabled={contentHeight > maxRows * LINE_HEIGHT}
+        placeholderTextColor={muted}
+        cursorColor={foreground}
+        selectionColor={foreground}
+        className="text-[16px] text-foreground"
+        style={[
+          styles.field,
+          { height: fieldHeight + FIELD_PADDING * 2 },
+          expanded ? styles.fieldWide : styles.fieldInline,
+          Platform.OS === "web"
+            ? ({ outlineStyle: "none", resize: "none" } as unknown as object)
+            : undefined,
+        ]}
+        {...inputProps}
+        onKeyPress={(event) => {
+          inputProps.onKeyPress?.(event);
+          if (Platform.OS === "web") {
+            const nativeEvent = event.nativeEvent as unknown as {
+              key?: string;
+              shiftKey?: boolean;
+            };
+            if (nativeEvent.key === "Enter" && !nativeEvent.shiftKey) {
+              event.preventDefault();
+              submit();
+            }
+          }
+        }}
+      />
+      {value.length === 0 && placeholder ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.placeholder,
+            expanded ? styles.fieldWide : styles.placeholderInline,
+          ]}
+        >
+          <Text
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            className="text-[16px] text-muted"
+            style={styles.placeholderText}
+          >
+            {placeholder}
+          </Text>
+        </View>
+      ) : null}
+    </View>
   );
 
   return (
     <Animated.View
       layout={reduce ? undefined : GLIDE}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-      style={[styles.surface, expanded ? styles.card : styles.pill]}
+      style={[
+        styles.surface,
+        expanded ? styles.card : styles.pill,
+        {
+          backgroundColor: surfaceResolved.backgroundColor,
+          ...(surfaceResolved.borderColor
+            ? { borderWidth: 1, borderColor: surfaceResolved.borderColor }
+            : null),
+          ...(disabled ? { opacity: 0.6 } : null),
+        },
+      ]}
       className={`bg-surface ${disabled ? "opacity-60" : ""} ${className}`}
     >
       {attachments.length > 0 ? (
@@ -556,15 +611,28 @@ const styles = StyleSheet.create({
   surface: { overflow: "hidden", padding: SURFACE_PADDING },
   pill: { borderRadius: 28 },
   card: { borderRadius: 24 },
-  row: { flexDirection: "row", alignItems: "flex-end", gap: 2 },
+  row: { flexDirection: "row", alignItems: "center", gap: 2 },
+  fieldInlineWrapper: { flex: 1, minWidth: 0, position: "relative" },
+  fieldWideWrapper: { width: "100%", position: "relative" },
   field: {
+    width: "100%",
     lineHeight: LINE_HEIGHT,
     paddingTop: FIELD_PADDING,
     paddingBottom: FIELD_PADDING,
     textAlignVertical: "top",
   },
-  fieldInline: { flex: 1, paddingHorizontal: INLINE_INSET },
+  fieldInline: { paddingHorizontal: INLINE_INSET },
   fieldWide: { paddingHorizontal: WIDE_INSET },
+  placeholder: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: FIELD_PADDING,
+  },
+  placeholderText: {
+    lineHeight: LINE_HEIGHT,
+  },
+  placeholderInline: { paddingHorizontal: INLINE_INSET },
   mirrors: { position: "absolute", left: 0, top: 0, opacity: 0 },
   mirror: { position: "absolute", left: 0, top: 0, lineHeight: LINE_HEIGHT },
   toolbar: { flexDirection: "row", alignItems: "center", gap: 2, marginTop: 2 },

@@ -9,6 +9,7 @@ process.env.DATABASE_URL = "postgres://localhost:5432/spinova";
 const {
   addressRoutes,
   cartRoutes,
+  chatRoutes,
   checkoutRoutes,
   orderRoutes,
   productRoutes,
@@ -65,6 +66,12 @@ describe("Elysia Route Prefixes", () => {
 
     expect(routePaths).toContain("GET /products/");
     expect(routePaths).toContain("GET /products/:id");
+  });
+
+  it("registers chat routes with /chat prefix", () => {
+    const routePaths = chatRoutes.routes.map((r) => `${r.method} ${r.path}`);
+
+    expect(routePaths).toContain("POST /chat/messages");
   });
 
   it("matches incoming requests without trailing slashes", async () => {

@@ -64,22 +64,21 @@ function QuickPromptCard({
       accessibilityRole="button"
       accessibilityLabel={item.label}
     >
-      <Animated.View
-        style={animatedStyle}
-        className="flex-row items-center gap-3.5 rounded-2xl border border-white/10 bg-surface-base px-4 py-3.5"
-      >
-        <View className="h-9 w-9 items-center justify-center rounded-xl bg-primary/15">
-          <Ionicons name={item.icon} size={18} color="#E14842" />
+      <Animated.View style={animatedStyle}>
+        <View className="flex-row items-center gap-3.5 rounded-2xl border border-white/10 bg-surface-base px-4 py-3.5">
+          <View className="h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15">
+            <Ionicons name={item.icon} size={18} color="#E14842" />
+          </View>
+          <View className="min-w-0 flex-1">
+            <Text className="font-sans text-sm font-bold text-white">
+              {item.label}
+            </Text>
+            <Text className="mt-0.5 font-golos text-xs text-muted">
+              {item.description}
+            </Text>
+          </View>
+          <Ionicons name="arrow-forward" size={16} color="#777179" />
         </View>
-        <View className="flex-1">
-          <Text className="font-sans text-sm font-bold text-white">
-            {item.label}
-          </Text>
-          <Text className="mt-0.5 font-golos text-xs text-muted">
-            {item.description}
-          </Text>
-        </View>
-        <Ionicons name="arrow-forward" size={16} color="#777179" />
       </Animated.View>
     </Pressable>
   );
@@ -91,7 +90,7 @@ export function ChatEmptyState({
   onSelectPrompt: (prompt: string) => void;
 }) {
   return (
-    <View className="flex-1 justify-center px-1 py-6">
+    <View className="w-full max-w-xl flex-1 justify-center self-center px-1 py-6">
       <View className="items-center px-4">
         <View className="mb-4 rounded-full border border-white/10 bg-surface-base p-2">
           <VinylCuratorAvatar size={52} spinning={false} />
@@ -99,7 +98,7 @@ export function ChatEmptyState({
         <Text className="text-center font-sans text-2xl font-bold text-white">
           Curador Spinova
         </Text>
-        <Text className="mt-2 text-center font-golos text-sm leading-5 text-muted">
+        <Text className="mt-2 max-w-md text-center font-golos text-sm leading-5 text-muted">
           Tire dúvidas sobre entregas, pré-vendas e cuidados com vinil, ou peça
           sugestões para a sua coleção.
         </Text>

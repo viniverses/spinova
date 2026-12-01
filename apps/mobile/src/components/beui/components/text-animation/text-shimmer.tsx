@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { View, type ViewProps } from "react-native";
-import Animated, {
+import { Text, View, type ViewProps } from "react-native";
+import {
   cancelAnimation,
   Easing,
   interpolateColor,
@@ -91,9 +91,9 @@ export function TextShimmer({
           colorAt={colorAt}
         />
       ) : (
-        <Animated.Text className={className} style={{ color: baseColor }}>
+        <Text className={className} style={{ color: baseColor }}>
           {children}
-        </Animated.Text>
+        </Text>
       )}
     </View>
   );

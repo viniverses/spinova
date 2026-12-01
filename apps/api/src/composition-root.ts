@@ -1,3 +1,4 @@
+import { createOllamaClient } from "@spinova/ai";
 import { auth } from "@spinova/auth";
 
 import { createApp } from "./app.ts";
@@ -54,6 +55,14 @@ import {
   createWishlistRoutes,
 } from "./modules/wishlist/index.ts";
 import { DrizzleWishlistRepository } from "./modules/wishlist/infra/repositories/drizzle-wishlist.repository.ts";
+import {
+  StreamChatMessageUseCase,
+  createChatRoutes,
+} from "./modules/chat/index.ts";
+import { SpinovaAiAdapter } from "./modules/chat/infra/ai/spinova-ai.adapter.ts";
+import { DrizzleKnowledgeRetriever } from "./modules/chat/infra/repositories/drizzle-knowledge.retriever.ts";
+import { DrizzleChatUserContextReader } from "./modules/chat/infra/readers/drizzle-chat-user-context.reader.ts";
+import { DrizzleChatCatalogReader } from "./modules/chat/infra/readers/drizzle-chat-catalog.reader.ts";
 
 export const createCheckoutContext = (tx: DatabaseTransaction): CheckoutTransactionContext => {
   const cart = new DrizzleCartCheckoutStore(tx);
@@ -116,6 +125,18 @@ export const createRouteModules = (
     addressOrderLookup,
   );
 
+  const aiAdapter = new SpinovaAiAdapter(createOllamaClient());
+  const knowledgeRetriever = new DrizzleKnowledgeRetriever();
+  const chatUserContext = new DrizzleChatUserContextReader();
+  const chatCatalog = new DrizzleChatCatalogReader();
+  const streamChatMessage = new StreamChatMessageUseCase({
+    embedding: aiAdapter,
+    knowledgeRetriever,
+    userContext: chatUserContext,
+    catalog: chatCatalog,
+    llmChat: aiAdapter,
+  });
+
   return {
     productRoutes: createProductRoutes({
       listProducts,
@@ -148,6 +169,10 @@ export const createRouteModules = (
       createAddress,
       updateAddress,
       deleteAddress,
+    }),
+    chatRoutes: createChatRoutes({
+      authPlugin,
+      streamChatMessage,
     }),
   };
 };

@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import {
+  Platform,
   Pressable,
   type PressableProps,
   StyleSheet,
@@ -210,6 +211,7 @@ export function MessageBubble({
   // Toward the middle of the screen: right for start bubbles, left for end.
   const direction = align === "end" ? -1 : 1;
   const { color: muted } = useResolveClassNames("text-muted");
+  const surfaceResolved = useResolveClassNames(SURFACE_CLASS[variant]);
   const interactive = Boolean(onPress || onLongPress);
 
   // Plays once, on mount.
@@ -283,7 +285,16 @@ export function MessageBubble({
           style={[
             StyleSheet.absoluteFill,
             radii,
-            { transformOrigin: [align === "end" ? "100%" : "0%", "100%", 0] },
+            {
+              backgroundColor: surfaceResolved.backgroundColor,
+              ...(surfaceResolved.borderColor
+                ? { borderWidth: 1, borderColor: surfaceResolved.borderColor }
+                : null),
+              transformOrigin:
+                Platform.OS === "web"
+                  ? `${align === "end" ? "100%" : "0%"} 100%`
+                  : [align === "end" ? "100%" : "0%", "100%", 0],
+            },
             surfaceStyle,
           ]}
           className={SURFACE_CLASS[variant]}

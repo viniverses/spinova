@@ -72,11 +72,10 @@ function ActionButton({
         scale.value = withSpring(1, SPRING_PRESS);
       }}
     >
-      <Animated.View
-        style={[styles.action, style]}
-        className={pressed ? "bg-surface" : ""}
-      >
-        {children}
+      <Animated.View style={style}>
+        <View style={styles.action} className={pressed ? "bg-surface" : ""}>
+          {children}
+        </View>
       </Animated.View>
     </Pressable>
   );
@@ -289,10 +288,15 @@ export function StreamingResponse({
   );
 
   const copy = async () => {
-    await onCopy?.();
-    setCopied(true);
-    clearTimeout(copiedTimer.current);
-    copiedTimer.current = setTimeout(() => setCopied(false), COPIED_FOR);
+    try {
+      const result = await onCopy?.();
+      if (result === false) return;
+      setCopied(true);
+      clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setCopied(false), COPIED_FOR);
+    } catch {
+      // Ignore copy/share errors
+    }
   };
 
   const rate = (next: Exclude<StreamingResponseFeedback, null>) => {
@@ -319,7 +323,7 @@ export function StreamingResponse({
         <Animated.View style={[styles.bar, barStyle]}>
           {onCopy ? (
             <ActionButton
-              label={copied ? "Copied" : "Copy"}
+              label={copied ? "Copiado" : "Copiar"}
               reduce={reduce}
               onPress={() => void copy()}
             >
@@ -340,14 +344,18 @@ export function StreamingResponse({
             </ActionButton>
           ) : null}
           {onRetry ? (
-            <ActionButton label="Retry" reduce={reduce} onPress={onRetry}>
+            <ActionButton
+              label="Tentar novamente"
+              reduce={reduce}
+              onPress={onRetry}
+            >
               <RetryGlyph size={14} color={muted} />
             </ActionButton>
           ) : null}
           {complete && onFeedbackChange ? (
             <>
               <ActionButton
-                label="Helpful"
+                label="Útil"
                 pressed={feedback === "up"}
                 reduce={reduce}
                 onPress={() => rate("up")}
@@ -358,7 +366,7 @@ export function StreamingResponse({
                 />
               </ActionButton>
               <ActionButton
-                label="Not helpful"
+                label="Não útil"
                 pressed={feedback === "down"}
                 reduce={reduce}
                 onPress={() => rate("down")}
@@ -375,14 +383,14 @@ export function StreamingResponse({
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ expanded: sourcesOpen }}
-              accessibilityLabel={`${sources.length} ${sources.length === 1 ? "source" : "sources"}`}
+              accessibilityLabel={`${sources.length} ${sources.length === 1 ? "fonte" : "fontes"}`}
               onPress={toggleSources}
               hitSlop={6}
               style={styles.sources}
             >
               <CitationStack citations={sources} />
               <Text className="text-xs text-muted" style={styles.tabular}>
-                {sources.length} {sources.length === 1 ? "source" : "sources"}
+                {sources.length} {sources.length === 1 ? "fonte" : "fontes"}
               </Text>
               <Animated.View style={sourcesChevron}>
                 <ChevronDownGlyph size={12} color={muted} />

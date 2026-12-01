@@ -1,6 +1,7 @@
 export {
   and,
   asc,
+  cosineDistance,
   count,
   desc,
   eq,
@@ -11,6 +12,7 @@ export {
   notInArray,
   isNotNull,
   isNull,
+  lt,
   lte,
   or,
   sql,

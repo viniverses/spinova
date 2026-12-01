@@ -1,0 +1,26 @@
+{
+  "name": "@spinova/ai",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@spinova/env": "workspace:*"
+  },
+  "devDependencies": {
+    "@spinova/eslint-config": "workspace:*",
+    "@spinova/typescript-config": "workspace:*",
+    "@types/node": "^20.19.43",
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.0"
+  }
+}

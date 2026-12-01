@@ -23,28 +23,39 @@ import { VinylCuratorAvatar } from "./vinyl-curator-avatar";
 export type ChatMessageRowProps = {
   message: ChatMessage;
   onOpenSource: (item: CitationItem) => void;
+  onRetry?: (messageId: string) => void;
 };
 
-async function copyOrShareText(text: string) {
-  if (
-    Platform.OS === "web" &&
-    typeof navigator !== "undefined" &&
-    navigator.clipboard?.writeText
-  ) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
+async function copyOrShareText(text: string): Promise<boolean> {
+  try {
+    if (
+      Platform.OS === "web" &&
+      typeof navigator !== "undefined" &&
+      navigator.clipboard?.writeText
+    ) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
 
-  await Share.share({ message: text });
+    const result = await Share.share({ message: text });
+    return result.action !== Share.dismissedAction;
+  } catch {
+    return false;
+  }
 }
 
 export const ChatMessageRow = memo(function ChatMessageRow({
   message,
   onOpenSource,
+  onRetry,
 }: ChatMessageRowProps) {
   const handleCopy = useCallback(
     () => copyOrShareText(message.content),
     [message.content],
+  );
+  const handleRetry = useCallback(
+    () => onRetry?.(message.id),
+    [message.id, onRetry],
   );
 
   if (message.role === "user") {
@@ -72,7 +83,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
         <VinylCuratorAvatar size={28} spinning={isStreaming} />
       </View>
 
-      <MessageContent className="flex-1">
+      <MessageContent className="min-w-0 flex-1">
         <MessageHeader>
           <Text className="font-golos-semibold text-[11px] text-white/80">
             Curador Spinova
@@ -103,6 +114,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
             sources={message.sources}
             onOpenSource={onOpenSource}
             onCopy={handleCopy}
+            onRetry={onRetry ? handleRetry : undefined}
             announce={false}
           >
             <ChatMarkdown content={message.content} />
@@ -110,6 +122,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
         )}
 
         {message.status === "complete" &&
+        !message.interrupted &&
         (message.recommendedProducts?.length ?? 0) > 0 ? (
           <ChatProductShelf products={message.recommendedProducts ?? []} />
         ) : null}

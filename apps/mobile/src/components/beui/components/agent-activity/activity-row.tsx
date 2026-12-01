@@ -47,6 +47,7 @@ function useMuted() {
 }
 
 function Halo({ reduce }: { reduce: boolean }) {
+  const { backgroundColor: haloBg } = useResolveClassNames("bg-primary/15");
   const pulse = useSharedValue(0);
   useEffect(() => {
     if (reduce) {
@@ -67,7 +68,12 @@ function Halo({ reduce }: { reduce: boolean }) {
   return (
     <View style={styles.active}>
       <Animated.View
-        style={[StyleSheet.absoluteFill, styles.halo, style]}
+        style={[
+          StyleSheet.absoluteFill,
+          styles.halo,
+          { backgroundColor: haloBg },
+          style,
+        ]}
         className="bg-primary/15"
       />
       <View style={styles.dot} className="bg-primary" />

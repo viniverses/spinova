@@ -33,6 +33,10 @@ export const swaggerPlugin = new Elysia({ name: "swagger" }).use(
           name: "Address",
           description: "Customer shipping address management.",
         },
+        {
+          name: "Chat",
+          description: "Spinova AI Curator chat with RAG and SSE streaming.",
+        },
       ],
     },
   }),

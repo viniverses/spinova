@@ -70,9 +70,10 @@ function TactileHeaderButton({
       hitSlop={10}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      className="shrink-0"
     >
-      <Animated.View style={animatedStyle} className={className}>
-        {children}
+      <Animated.View style={animatedStyle}>
+        <View className={className}>{children}</View>
       </Animated.View>
     </Pressable>
   );
@@ -114,6 +115,7 @@ export default function ChatScreen() {
     messages,
     isResponding,
     sendMessage,
+    retryMessage,
     stopStreaming,
     resetConversation,
   } = useChat();
@@ -130,13 +132,25 @@ export default function ChatScreen() {
 
   const handleSubmit = useCallback(
     (text: string) => {
+      if (isResponding || !text.trim()) return;
       setDraft("");
       void sendMessage(text);
       requestAnimationFrame(() => {
         scrollerRef.current?.scrollToEnd(true);
       });
     },
-    [sendMessage],
+    [isResponding, sendMessage],
+  );
+
+  const handleRetry = useCallback(
+    (messageId: string) => {
+      if (isResponding) return;
+      void retryMessage(messageId);
+      requestAnimationFrame(() => {
+        scrollerRef.current?.scrollToEnd(true);
+      });
+    },
+    [isResponding, retryMessage],
   );
 
   const handleQuickAction = useCallback(
@@ -175,19 +189,19 @@ export default function ChatScreen() {
         edges={["top", "left", "right"]}
         className="border-b border-white/10 bg-black"
       >
-        <View className="flex-row items-center justify-between px-4 py-3">
-          <View className="flex-1 flex-row items-center gap-3">
+        <View className="w-full max-w-3xl self-center flex-row items-center justify-between px-4 py-3">
+          <View className="min-w-0 flex-1 flex-row items-center gap-3">
             <TactileHeaderButton
               onPress={handleBack}
               accessibilityLabel="Voltar"
-              className="h-9 w-9 items-center justify-center rounded-full bg-surface-base"
+              className="h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-surface-base"
             >
               <Ionicons name="chevron-back" size={20} color="#FFFFFF" />
             </TactileHeaderButton>
 
             <VinylCuratorAvatar size={34} spinning={isResponding} />
 
-            <View className="flex-1">
+            <View className="min-w-0 flex-1">
               <Text
                 numberOfLines={1}
                 className="font-sans text-base font-bold text-white"
@@ -196,7 +210,7 @@ export default function ChatScreen() {
               </Text>
               <View className="mt-0.5 flex-row items-center gap-1.5">
                 <View
-                  className={`h-1.5 w-1.5 rounded-full ${
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                     isResponding ? "bg-primary" : "bg-success"
                   }`}
                 />
@@ -214,9 +228,9 @@ export default function ChatScreen() {
             <TactileHeaderButton
               onPress={resetConversation}
               accessibilityLabel="Nova conversa"
-              className="ml-2 flex-row items-center gap-1.5 rounded-full border border-white/10 bg-surface-base px-3 py-1.5"
+              className="ml-3 h-9 flex-row items-center justify-center gap-1.5 rounded-full border border-white/15 bg-surface-base px-3.5"
             >
-              <Ionicons name="add" size={15} color="#FFFFFF" />
+              <Ionicons name="add" size={16} color="#FFFFFF" />
               <Text className="font-golos-semibold text-xs text-white">
                 Nova
               </Text>
@@ -227,6 +241,7 @@ export default function ChatScreen() {
 
       <KeyboardAvoidingView
         className="flex-1"
+        enabled={Platform.OS !== "web"}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={0}
       >
@@ -234,7 +249,8 @@ export default function ChatScreen() {
           <MessageScroller
             ref={scrollerRef}
             className="flex-1"
-            contentContainerClassName="flex-grow px-4 pb-4"
+            contentContainerStyle={{ flexGrow: 1 }}
+            contentClassName="w-full max-w-3xl flex-1 self-center px-4 pb-4"
             showsVerticalScrollIndicator={false}
           >
             <ChatEmptyState onSelectPrompt={handleSubmit} />
@@ -243,7 +259,7 @@ export default function ChatScreen() {
           <MessageScroller
             ref={scrollerRef}
             className="flex-1"
-            contentContainerClassName="px-4 pt-4 pb-6"
+            contentClassName="w-full max-w-3xl self-center px-4 pt-4 pb-6"
             showsVerticalScrollIndicator={false}
             followOutput
             busy={isResponding}
@@ -252,11 +268,18 @@ export default function ChatScreen() {
             label="Conversa com o Curador Spinova"
           >
             <MessageGroup spacing="default">
-              {messages.map((msg) => (
+              {messages.map((msg, index) => (
                 <ChatMessageRow
                   key={msg.id}
                   message={msg}
                   onOpenSource={handleOpenSource}
+                  onRetry={
+                    !isResponding &&
+                    msg.role === "assistant" &&
+                    index === messages.length - 1
+                      ? handleRetry
+                      : undefined
+                  }
                 />
               ))}
             </MessageGroup>
@@ -268,18 +291,22 @@ export default function ChatScreen() {
           className="border-t border-white/10 bg-black px-4 pt-3"
           style={{ paddingBottom: Math.max(insets.bottom, 12) }}
         >
-          <PromptInput
-            value={draft}
-            onValueChange={setDraft}
-            onSubmit={handleSubmit}
-            loading={isResponding}
-            onStop={stopStreaming}
-            actions={COMPOSER_ACTIONS}
-            onAction={handleQuickAction}
-            placeholder="Pergunte sobre vinis, entregas ou sugestões…"
-            accessibilityLabel="Mensagem para o Curador Spinova"
-            className="border-white/15 bg-surface-base"
-          />
+          <View className="w-full max-w-3xl self-center">
+            <PromptInput
+              value={draft}
+              onValueChange={setDraft}
+              onSubmit={handleSubmit}
+              loading={isResponding}
+              onStop={stopStreaming}
+              restoreOnStop={false}
+              actions={COMPOSER_ACTIONS}
+              onAction={handleQuickAction}
+              placeholder="Pergunte sobre vinis, entregas ou sugestões…"
+              accessibilityLabel="Mensagem para o Curador Spinova"
+              maxLength={2000}
+              className="border-white/15 bg-surface-base"
+            />
+          </View>
         </View>
       </KeyboardAvoidingView>
     </View>

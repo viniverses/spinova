@@ -1,10 +1,12 @@
-import axios from "axios";
+import { fetch } from "expo/fetch";
+import { Platform } from "react-native";
 
 import type { AgentActivityItem } from "@/components/beui/components/agent-activity";
 import type { CitationItem } from "@/components/beui/components/citations";
 import type { StreamingResponseStatus } from "@/components/beui/components/streaming-response";
-import { api } from "./api";
-import { buildLocalPreviewResponse } from "./chat-preview";
+import { apiBaseUrl } from "@/lib/api-base-url";
+import { authClient } from "@/lib/auth-client";
+import { drainSseBuffer, type ParsedSseFrame } from "@/lib/sse-parser";
 import type { ProductCatalogItem } from "./products";
 
 export type ChatRole = "user" | "assistant";
@@ -13,20 +15,7 @@ export type ChatSource = CitationItem & {
   helpTopicId?: string;
 };
 
-export type ChatRecommendedProduct = Pick<
-  ProductCatalogItem,
-  | "id"
-  | "title"
-  | "artist"
-  | "price"
-  | "compareAtPrice"
-  | "edition"
-  | "format"
-  | "inStock"
-  | "isImported"
-  | "genre"
-  | "image"
->;
+export type ChatRecommendedProduct = ProductCatalogItem;
 
 export type ChatMessage = {
   id: string;
@@ -34,6 +23,7 @@ export type ChatMessage = {
   content: string;
   createdAt: string;
   status?: StreamingResponseStatus;
+  interrupted?: boolean;
   activities?: AgentActivityItem[];
   sources?: ChatSource[];
   recommendedProducts?: ChatRecommendedProduct[];
@@ -44,44 +34,243 @@ export type SendChatMessageInput = {
   history: Array<{ role: ChatRole; content: string }>;
 };
 
-export type SendChatMessageResult = {
-  reply: string;
-  activities: AgentActivityItem[];
-  sources: ChatSource[];
-  recommendedProducts: ChatRecommendedProduct[];
-  sourceMode: "api" | "local-preview";
+export type StreamChatCallbacks = {
+  onActivity?: (activity: AgentActivityItem) => void;
+  onDelta?: (chunk: string) => void;
+  onSources?: (sources: ChatSource[]) => void;
+  onProducts?: (products: ChatRecommendedProduct[]) => void;
+  onDone?: () => void;
+  onError?: (message: string) => void;
 };
 
-function shouldFallbackToPreview(error: unknown): boolean {
-  if (!axios.isAxiosError(error)) return false;
-  // Endpoint not yet deployed on the API server
-  if (error.response?.status === 404) return true;
-  // Allow local preview in dev when the API server is offline
-  if (__DEV__ && !error.response) return true;
-  return false;
+const DEFAULT_ERROR_MESSAGE =
+  "Não foi possível obter resposta do assistente agora. Tente novamente em instantes.";
+const STREAM_INACTIVITY_TIMEOUT_MS = 65_000;
+
+function extractHttpError(status: number, body: string): string {
+  if (status === 401) {
+    return "Sua sessão expirou. Faça login novamente para continuar.";
+  }
+
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: string } };
+    if (parsed.error?.message) return parsed.error.message;
+  } catch {
+    // Ignore non-JSON error responses
+  }
+
+  return DEFAULT_ERROR_MESSAGE;
 }
 
-/**
- * Sends a message to the Spinova AI chat endpoint (Ollama + RAG).
- * Falls back to the local RAG + catalog preview responder only when
- * `/chat/messages` returns 404 (not yet implemented) or when offline in dev.
- */
-export async function sendChatMessage(
-  input: SendChatMessageInput,
-): Promise<SendChatMessageResult> {
-  try {
-    const { data } = await api.post<{ data: SendChatMessageResult }>(
-      "/chat/messages",
-      input,
-    );
-    return {
-      ...data.data,
-      sourceMode: "api",
-    };
-  } catch (error) {
-    if (shouldFallbackToPreview(error)) {
-      return buildLocalPreviewResponse(input.message);
+function dispatchSseEvent(
+  frame: ParsedSseFrame,
+  callbacks: StreamChatCallbacks,
+): boolean {
+  if (typeof frame.data !== "object" || frame.data === null) return false;
+  const payload = frame.data as Record<string, unknown>;
+
+  switch (frame.event) {
+    case "activity":
+      if (payload.activity) callbacks.onActivity?.(payload.activity as AgentActivityItem);
+      return false;
+    case "delta":
+      if (typeof payload.content === "string" && payload.content) {
+        callbacks.onDelta?.(payload.content);
+      }
+      return false;
+    case "sources":
+      if (Array.isArray(payload.sources)) {
+        callbacks.onSources?.(payload.sources as ChatSource[]);
+      }
+      return false;
+    case "products":
+      if (Array.isArray(payload.products)) {
+        callbacks.onProducts?.(payload.products as ChatRecommendedProduct[]);
+      }
+      return false;
+    case "done":
+      callbacks.onDone?.();
+      return true;
+    case "error":
+      callbacks.onError?.(
+        typeof payload.message === "string" ? payload.message : DEFAULT_ERROR_MESSAGE,
+      );
+      return true;
+    default:
+      return false;
+  }
+}
+
+async function consumeSseResponse(
+  response: Awaited<ReturnType<typeof fetch>>,
+  callbacks: StreamChatCallbacks,
+  onActivity: () => void,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  let finished = false;
+  let receivedDelta = false;
+  let sseBuffer = "";
+
+  const wrappedCallbacks: StreamChatCallbacks = {
+    ...callbacks,
+    onDelta: (chunk) => {
+      if (chunk.trim().length > 0) receivedDelta = true;
+      callbacks.onDelta?.(chunk);
+    },
+  };
+
+  const flush = (isFinal: boolean) => {
+    const { frames, remainder } = drainSseBuffer(sseBuffer, isFinal);
+    sseBuffer = remainder;
+    for (const frame of frames) {
+      if (dispatchSseEvent(frame, wrappedCallbacks)) {
+        finished = true;
+        break;
+      }
     }
-    throw error;
+  };
+
+  if (!response.body) {
+    sseBuffer = await response.text();
+    onActivity();
+    flush(true);
+  } else {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    try {
+      while (!finished) {
+        if (signal?.aborted) {
+          await reader.cancel().catch(() => undefined);
+          return finished;
+        }
+        const { value, done } = await reader.read();
+        if (done) break;
+        onActivity();
+        sseBuffer += decoder.decode(value, { stream: true });
+        flush(false);
+        if (finished) {
+          await reader.cancel().catch(() => undefined);
+          break;
+        }
+      }
+      if (!finished) {
+        sseBuffer += decoder.decode();
+        flush(true);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  if (!finished && !signal?.aborted) {
+    finished = true;
+    if (receivedDelta) {
+      callbacks.onDone?.();
+    } else {
+      callbacks.onError?.(DEFAULT_ERROR_MESSAGE);
+    }
+  }
+
+  return finished;
+}
+
+export async function streamChatMessage(
+  input: SendChatMessageInput,
+  callbacks: StreamChatCallbacks,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (signal?.aborted) return;
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "text/event-stream",
+  };
+
+  if (Platform.OS !== "web") {
+    const cookie = await authClient.getCookie();
+    if (signal?.aborted) return;
+    if (cookie) headers.Cookie = cookie;
+  }
+
+  const requestController = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const resetTimer = () => {
+    clearTimeout(timer);
+    if (!requestController.signal.aborted) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        requestController.abort();
+      }, STREAM_INACTIVITY_TIMEOUT_MS);
+    }
+  };
+
+  const onExternalAbort = () => requestController.abort();
+  signal?.addEventListener("abort", onExternalAbort, { once: true });
+  resetTimer();
+
+  try {
+    let response: Awaited<ReturnType<typeof fetch>>;
+    try {
+      response = await fetch(`${apiBaseUrl.replace(/\/+$/, "")}/chat/messages`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(input),
+        credentials: Platform.OS === "web" ? "include" : "omit",
+        signal: requestController.signal,
+      });
+    } catch {
+      if (!signal?.aborted) {
+        callbacks.onError?.(
+          timedOut
+            ? "O assistente demorou demais para responder. Tente novamente em instantes."
+            : "Não foi possível conectar ao servidor do assistente. Verifique sua conexão.",
+        );
+      }
+      return;
+    }
+
+    resetTimer();
+    if (signal?.aborted) return;
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      callbacks.onError?.(extractHttpError(response.status, body));
+      return;
+    }
+
+    let terminalEventDispatched = false;
+    const trackedCallbacks: StreamChatCallbacks = {
+      ...callbacks,
+      onDone: () => {
+        terminalEventDispatched = true;
+        callbacks.onDone?.();
+      },
+      onError: (message) => {
+        terminalEventDispatched = true;
+        callbacks.onError?.(message);
+      },
+    };
+
+    try {
+      await consumeSseResponse(
+        response,
+        trackedCallbacks,
+        resetTimer,
+        requestController.signal,
+      );
+    } catch {
+      if (!signal?.aborted && !terminalEventDispatched) {
+        callbacks.onError?.(
+          timedOut
+            ? "O assistente demorou demais para responder. Tente novamente em instantes."
+            : "A conexão com o assistente foi interrompida durante a resposta.",
+        );
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onExternalAbort);
   }
 }

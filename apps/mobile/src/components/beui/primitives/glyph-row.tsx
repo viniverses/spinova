@@ -1,4 +1,4 @@
-import { StyleSheet, View, type ViewStyle } from "react-native";
+import { Platform, StyleSheet, View, type ViewStyle } from "react-native";
 import Animated, {
   type SharedValue,
   useAnimatedStyle,
@@ -54,7 +54,10 @@ function Glyph({
   return (
     <Animated.Text
       className={className}
-      style={animatedStyle}
+      style={[
+        Platform.OS === "web" ? styles.webGlyph : undefined,
+        animatedStyle,
+      ]}
       onLayout={({ nativeEvent: { layout } }) => {
         center.value = layout.x + layout.width / 2;
       }}
@@ -106,4 +109,5 @@ export function GlyphRow({
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "baseline" },
+  webGlyph: { fontSize: 14, fontWeight: "500" },
 });
