@@ -28,5 +28,15 @@ export const EDITION_PT: Record<ChatRecommendedProduct["edition"], string> = {
   colored: "Colorido",
 };
 
-export const formatPriceBrl = (price: string): string =>
-  `R$ ${price.replace(".", ",")}`;
+const brlFormatter = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+
+export const formatPriceBrl = (price: string): string => {
+  const numeric = Number(price);
+  if (!Number.isFinite(numeric)) {
+    return `R$ ${price.replace(".", ",")}`;
+  }
+  return brlFormatter.format(numeric).replace(/\u00a0/g, " ");
+};

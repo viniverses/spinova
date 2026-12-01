@@ -32,6 +32,10 @@ function ChatProductCard({ product }: { product: ChatRecommendedProduct }) {
     router.push({ pathname: "/product/[id]", params: { id: product.id } });
   };
 
+  const hasPromo =
+    product.compareAtPrice !== null &&
+    Number(product.compareAtPrice) > Number(product.price);
+
   return (
     <Pressable
       onPress={handlePress}
@@ -42,7 +46,9 @@ function ChatProductCard({ product }: { product: ChatRecommendedProduct }) {
         scale.value = withSpring(1, SPRING_PRESS);
       }}
       accessibilityRole="button"
-      accessibilityLabel={`${product.title} de ${product.artist.name}`}
+      accessibilityLabel={`${product.title} de ${product.artist.name}${
+        product.inStock ? "" : ", esgotado"
+      }`}
     >
       <Animated.View style={[animatedStyle, { width: 156 }]}>
         <View className="overflow-hidden rounded-2xl border border-white/10 bg-surface-base">
@@ -67,6 +73,14 @@ function ChatProductCard({ product }: { product: ChatRecommendedProduct }) {
                 </Text>
               </View>
             ) : null}
+
+            {!product.inStock ? (
+              <View className="absolute bottom-2 left-2 rounded-full bg-black/75 px-2 py-0.5">
+                <Text className="font-golos-semibold text-[10px] text-white">
+                  Esgotado
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           <View className="p-3">
@@ -83,11 +97,26 @@ function ChatProductCard({ product }: { product: ChatRecommendedProduct }) {
               {product.artist.name}
             </Text>
 
-            <View className="mt-2 flex-row items-center justify-between">
-              <Text className="font-golos-semibold text-xs text-white">
-                {formatCurrency(product.price)}
-              </Text>
-              <View className="h-6 w-6 items-center justify-center rounded-full bg-primary/15">
+            <View className="mt-2 flex-row items-end justify-between gap-2">
+              <View className="min-w-0 flex-1">
+                {hasPromo ? (
+                  <Text
+                    numberOfLines={1}
+                    className="font-golos text-[10px] text-muted line-through"
+                  >
+                    {formatCurrency(product.compareAtPrice!)}
+                  </Text>
+                ) : null}
+                <Text
+                  numberOfLines={1}
+                  className={`font-golos-semibold text-xs ${
+                    product.inStock ? "text-white" : "text-muted"
+                  }`}
+                >
+                  {formatCurrency(product.price)}
+                </Text>
+              </View>
+              <View className="h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15">
                 <Ionicons name="arrow-forward" size={12} color="#E14842" />
               </View>
             </View>

@@ -177,7 +177,7 @@ export default function ChatScreen() {
 
   const statusSubtitle = useMemo(() => {
     if (isResponding) return "Consultando catálogo e base Spinova…";
-    return "Assistente de vinis · RAG & histórico";
+    return "Catálogo, dicas e seu histórico";
   }, [isResponding]);
 
   return (
