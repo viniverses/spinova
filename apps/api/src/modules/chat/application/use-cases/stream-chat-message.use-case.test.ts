@@ -834,4 +834,49 @@ describe("StreamChatMessageUseCase", () => {
       sampleProduct,
     ]);
   });
+
+  it("degrades gracefully when vector knowledge retrieval fails", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const useCase = new StreamChatMessageUseCase({
+        embedding: { embed: vi.fn().mockResolvedValue([[0.1, 0.2]]) },
+        knowledgeRetriever: {
+          searchSimilar: vi
+            .fn()
+            .mockRejectedValue(new Error("pgvector extension unavailable")),
+        },
+        userContext: { getUserContext: vi.fn().mockResolvedValue(sampleUserContext) },
+        catalog: {
+          findByIds: vi.fn().mockResolvedValue([]),
+          findByTextMatch: vi.fn().mockResolvedValue([]),
+          findRecommendations: vi.fn().mockResolvedValue([sampleProduct]),
+        },
+        llmChat: {
+          streamChat: vi.fn().mockImplementation(async function* () {
+            yield "Separei **Rumours** para você!";
+          }),
+        },
+      });
+
+      const events: ChatStreamEvent[] = [];
+      for await (const event of useCase.execute({
+        userId: "user-1",
+        message: "Me recomenda um disco de rock clássico",
+        history: [],
+      })) {
+        events.push(event);
+      }
+
+      expect(warnSpy).toHaveBeenCalled();
+      expect(events.some((e) => e.type === "sources")).toBe(false);
+      const productsEvent = events.find((e) => e.type === "products");
+      expect(
+        productsEvent?.type === "products" && productsEvent.products,
+      ).toEqual([sampleProduct]);
+      expect(events.some((e) => e.type === "delta")).toBe(true);
+      expect(events.at(-1)).toEqual({ type: "done" });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 });

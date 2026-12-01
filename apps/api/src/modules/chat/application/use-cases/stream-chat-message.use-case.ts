@@ -320,18 +320,34 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
     const [rawHelpChunks, rawProductChunks] = await Promise.all([
       options.skipHelp
         ? Promise.resolve([])
-        : this.deps.knowledgeRetriever.searchSimilar(queryEmbedding, {
-            sourceType: "help_topic",
-            limit: 5,
-            minSimilarity: HELP_MIN_SIMILARITY,
-          }),
+        : this.deps.knowledgeRetriever
+            .searchSimilar(queryEmbedding, {
+              sourceType: "help_topic",
+              limit: 5,
+              minSimilarity: HELP_MIN_SIMILARITY,
+            })
+            .catch((error) => {
+              console.warn(
+                "[chat] Failed to retrieve help knowledge chunks",
+                error,
+              );
+              return [];
+            }),
       options.skipProducts
         ? Promise.resolve([])
-        : this.deps.knowledgeRetriever.searchSimilar(queryEmbedding, {
-            sourceType: "product",
-            limit: 6,
-            minSimilarity: PRODUCT_MIN_SIMILARITY,
-          }),
+        : this.deps.knowledgeRetriever
+            .searchSimilar(queryEmbedding, {
+              sourceType: "product",
+              limit: 6,
+              minSimilarity: PRODUCT_MIN_SIMILARITY,
+            })
+            .catch((error) => {
+              console.warn(
+                "[chat] Failed to retrieve product knowledge chunks",
+                error,
+              );
+              return [];
+            }),
     ]);
 
     const topHelp = rawHelpChunks[0]?.similarity ?? 0;
