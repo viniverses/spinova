@@ -721,4 +721,117 @@ describe("StreamChatMessageUseCase", () => {
       warnSpy.mockRestore();
     }
   });
+
+  it("preserves high-confidence help chunks outside POLICY_QUERY_RE even when a product scores slightly higher", async () => {
+    const guideChunk: RetrievedKnowledgeChunk = {
+      id: "chunk-guide-1",
+      sourceType: "help_topic",
+      sourceId: "vinyl-guide",
+      title: "Guia do Vinil — FAQ",
+      content: "Informações técnicas de masterização ficam na ficha do produto.",
+      metadata: {
+        domain: "Base Spinova · Guia do Colecionador",
+        helpTopicId: "vinyl-guide",
+      },
+      similarity: 0.72,
+    };
+
+    const useCase = new StreamChatMessageUseCase({
+      embedding: { embed: vi.fn().mockResolvedValue([[0.1, 0.2]]) },
+      knowledgeRetriever: {
+        searchSimilar: vi.fn().mockImplementation(async (_vec, opts) => {
+          if (opts.sourceType === "help_topic") return [guideChunk];
+          return [
+            {
+              id: "chunk-prod-1",
+              sourceType: "product",
+              sourceId: sampleProduct.id,
+              title: "Rumours — Fleetwood Mac",
+              content: "Rumours",
+              metadata: { productId: sampleProduct.id },
+              similarity: 0.78,
+            },
+          ];
+        }),
+      },
+      userContext: { getUserContext: vi.fn() },
+      catalog: {
+        findByIds: vi.fn().mockResolvedValue([sampleProduct]),
+        findByTextMatch: vi.fn().mockResolvedValue([]),
+        findRecommendations: vi.fn().mockResolvedValue([]),
+      },
+      llmChat: {
+        streamChat: vi.fn().mockImplementation(async function* () {
+          yield "Você pode conferir isso na ficha do produto.";
+        }),
+      },
+    });
+
+    const events: ChatStreamEvent[] = [];
+    for await (const event of useCase.execute({
+      userId: "user-1",
+      message: "Como saber se a edição tem corte em meia velocidade?",
+      history: [],
+    })) {
+      events.push(event);
+    }
+
+    const sourcesEvent = events.find((e) => e.type === "sources");
+    expect(sourcesEvent?.type === "sources" && sourcesEvent.sources[0]?.helpTopicId).toBe(
+      "vinyl-guide",
+    );
+  });
+
+  it("still drops low-confidence help chunks when a product match clearly dominates", async () => {
+    const weakHelpChunk: RetrievedKnowledgeChunk = {
+      ...sampleHelpChunk,
+      similarity: 0.5,
+    };
+
+    const useCase = new StreamChatMessageUseCase({
+      embedding: { embed: vi.fn().mockResolvedValue([[0.1, 0.2]]) },
+      knowledgeRetriever: {
+        searchSimilar: vi.fn().mockImplementation(async (_vec, opts) => {
+          if (opts.sourceType === "help_topic") return [weakHelpChunk];
+          return [
+            {
+              id: "chunk-prod-1",
+              sourceType: "product",
+              sourceId: sampleProduct.id,
+              title: "Rumours — Fleetwood Mac",
+              content: "Rumours",
+              metadata: { productId: sampleProduct.id },
+              similarity: 0.82,
+            },
+          ];
+        }),
+      },
+      userContext: { getUserContext: vi.fn() },
+      catalog: {
+        findByIds: vi.fn().mockResolvedValue([sampleProduct]),
+        findByTextMatch: vi.fn().mockResolvedValue([]),
+        findRecommendations: vi.fn().mockResolvedValue([]),
+      },
+      llmChat: {
+        streamChat: vi.fn().mockImplementation(async function* () {
+          yield "Temos **Rumours** disponível.";
+        }),
+      },
+    });
+
+    const events: ChatStreamEvent[] = [];
+    for await (const event of useCase.execute({
+      userId: "user-1",
+      message: "Tem discos clássicos de rock dos anos 70?",
+      history: [],
+    })) {
+      events.push(event);
+    }
+
+    expect(events.some((e) => e.type === "sources")).toBe(false);
+    const productsEvent = events.find((e) => e.type === "products");
+    expect(productsEvent?.type === "products" && productsEvent.products).toEqual([
+      sampleProduct,
+    ]);
+  });
 });

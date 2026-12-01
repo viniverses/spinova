@@ -13,7 +13,7 @@ const TIPS_QUERY_RE = /\bdicas?\b/;
 const PERSONALIZED_REC_RE =
   /\b(meu historico|minhas compras|minha colecao|meu perfil|meu gosto|minha lista|minha wishlist|para mim|pra mim|baseado no meu|com base no meu)\b/;
 const POLICY_QUERY_RE =
-  /\b(troc\w*|devolu\w*|estorn\w*|defeit\w*|empenad\w*|amassad\w*|lacre|pix|boleto|parcel\w*|cartao|frete|sedex|pac|entreg\w*|prazo|postagem|embalagem|fora da capa|pre.?venda\w*|garantia|lgpd|segur\w*|privacidade|cuidar|armazenar|180g|picture disc|encomend\w*|rastreio|rastreamento)\b/;
+  /\b(troc\w*|devolu\w*|estorn\w*|arrependimento|defeit\w*|empenad\w*|amassad\w*|lacre|pix|boleto|parcel\w*|cartao|pagamento\w*|frete|sedex|pac|entreg\w*|prazo|postagem|embalagem|fora da capa|pre.?venda\w*|garantia|lgpd|segur\w*|privacidade|ssl|criptograf\w*|autentic\w*|cuidar|armazenar|180g|gramatura|heavyweight|picture disc|remaster\w*|suporte|atendimento|encomend\w*|rastreio|rastreamento)\b/;
 const SMALL_TALK_SEGMENT_RE =
   /^(oi|ola|opa|e ai|eai|bom dia|boa tarde|boa noite|tudo bem|td bem|tudo certo|muito obrigad[oa]|obrigad[oa]|valeu|vlw|brigado|tchau|ate mais|ate logo|ok|blz|beleza)$/;
 const FOLLOW_UP_RE =

@@ -33,6 +33,7 @@ export interface StreamChatMessageDependencies {
 }
 
 const HELP_MIN_SIMILARITY = 0.45;
+const HELP_HIGH_CONFIDENCE_SIMILARITY = 0.65;
 const PRODUCT_MIN_SIMILARITY = 0.55;
 const HELP_DOMINANCE_MARGIN = 0.03;
 const MAX_RECOMMENDED_PRODUCTS = 4;
@@ -346,6 +347,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
 
     if (
       !options.preserveHelp &&
+      topHelp < HELP_HIGH_CONFIDENCE_SIMILARITY &&
       topProduct > 0 &&
       topProduct >= topHelp + HELP_DOMINANCE_MARGIN
     ) {
