@@ -45,6 +45,8 @@ export type StreamChatCallbacks = {
 
 const DEFAULT_ERROR_MESSAGE =
   "Não foi possível obter resposta do assistente agora. Tente novamente em instantes.";
+const STREAM_INTERRUPTED_MESSAGE =
+  "A conexão com o assistente foi interrompida durante a resposta.";
 const STREAM_INACTIVITY_TIMEOUT_MS = 65_000;
 
 function extractHttpError(status: number, body: string): string {
@@ -177,11 +179,9 @@ async function consumeSseResponse(
 
   if (!finished && !signal?.aborted) {
     finished = true;
-    if (receivedDelta) {
-      callbacks.onDone?.();
-    } else {
-      callbacks.onError?.(DEFAULT_ERROR_MESSAGE);
-    }
+    callbacks.onError?.(
+      receivedDelta ? STREAM_INTERRUPTED_MESSAGE : DEFAULT_ERROR_MESSAGE,
+    );
   }
 
   return finished;
@@ -283,7 +283,7 @@ export async function streamChatMessage(
       callbacks.onError?.(
         timedOut
           ? "O assistente demorou demais para responder. Tente novamente em instantes."
-          : "A conexão com o assistente foi interrompida durante a resposta.",
+          : STREAM_INTERRUPTED_MESSAGE,
       );
     }
   } finally {
