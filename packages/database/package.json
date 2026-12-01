@@ -24,6 +24,7 @@
     "db:generate": "pnpm env:load drizzle-kit generate",
     "db:migrate": "pnpm env:load drizzle-kit migrate",
     "db:seed": "pnpm env:load node src/seed.ts",
+    "db:seed:generate": "pnpm env:load node src/generate-seed-catalog.ts",
     "db:studio": "pnpm env:load drizzle-kit studio"
   },
   "dependencies": {

@@ -1,0 +1,1212 @@
+{
+  "meta": {
+    "generatedAt": "2026-12-01T03:22:48.491Z",
+    "inputPath": "src/seed-spotify-albums.json",
+    "totalAlbums": 27,
+    "sources": [
+      "spotify-api"
+    ]
+  },
+  "artists": [
+    {
+      "id": "40eb208c-2909-52e0-b2f0-239235b767f4",
+      "name": "Perfume Genius",
+      "slug": "perfume-genius",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5ebd9ab607b9fa17351b50d5e91",
+      "bio": null
+    },
+    {
+      "id": "d815d44a-3abc-5678-90dc-5afac65db71d",
+      "name": "Yves Tumor",
+      "slug": "yves-tumor",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb10afe006fe4c3309711f1966",
+      "bio": null
+    },
+    {
+      "id": "f87b217b-b4e7-51d0-828d-5876b644a865",
+      "name": "SZA",
+      "slug": "sza",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5ebfd0a9fb6c252a3ba44079acf",
+      "bio": null
+    },
+    {
+      "id": "3de5e9ca-cd0d-5fca-b4a3-48aa2b588f11",
+      "name": "The xx",
+      "slug": "the-xx",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb3a96db4736ef035e1fcb2516",
+      "bio": null
+    },
+    {
+      "id": "f2a1772f-5f39-5506-86f8-703baeda19c3",
+      "name": "Caroline Polachek",
+      "slug": "caroline-polachek",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb5da901a1dd949436f2377f72",
+      "bio": null
+    },
+    {
+      "id": "f3f719d7-c46d-5579-a93e-2dff6b329ace",
+      "name": "FKA twigs",
+      "slug": "fka-twigs",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb3f6b8973be0344896d8680ab",
+      "bio": null
+    },
+    {
+      "id": "0f90189e-7dc2-5bc2-a048-f658494b980a",
+      "name": "Kali Uchis",
+      "slug": "kali-uchis",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb37cfef7964da2f1b983b0279",
+      "bio": null
+    },
+    {
+      "id": "3ac12a65-d409-52fe-ade1-6a923e448282",
+      "name": "Kelela",
+      "slug": "kelela",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb83ffae7fe0242c07cc55adbb",
+      "bio": null
+    },
+    {
+      "id": "b369b8fd-f965-56f4-bceb-bc3291018350",
+      "name": "Anri",
+      "slug": "anri",
+      "imageUrl": "https://i.scdn.co/image/ab67616d0000b273cfd93d36fe2365f9436587d1",
+      "bio": null
+    },
+    {
+      "id": "e455120a-1331-59b6-b2a4-9ceab394cf49",
+      "name": "Bad Bunny",
+      "slug": "bad-bunny",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb81f47f44084e0a09b5f0fa13",
+      "bio": null
+    },
+    {
+      "id": "efd297fe-1c19-58f1-89d2-5d2fb23f6899",
+      "name": "Lana Del Rey",
+      "slug": "lana-del-rey",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5ebb99cacf8acd5378206767261",
+      "bio": null
+    },
+    {
+      "id": "93966c24-89e5-5504-8083-251530df20d8",
+      "name": "Nine Inch Nails & Boys Noize",
+      "slug": "nine-inch-nails-and-boys-noize",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb752fca27c5b839ea47d5100d",
+      "bio": null
+    },
+    {
+      "id": "9cddb85d-c27d-5523-ac51-57a71068346d",
+      "name": "Tyler, The Creator",
+      "slug": "tyler-the-creator",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5ebdf2728294ff77dd11eeb18fb",
+      "bio": null
+    },
+    {
+      "id": "fc966b3c-c599-51be-8e61-4d3c0f7dbd46",
+      "name": "Solange",
+      "slug": "solange",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb631cf0aa859e5a20e836f14f",
+      "bio": null
+    },
+    {
+      "id": "95f95f35-40ab-54bd-8cea-57891f44772f",
+      "name": "Weyes Blood",
+      "slug": "weyes-blood",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb3a4a51a2de2f195ae87216e4",
+      "bio": null
+    },
+    {
+      "id": "35af025c-d592-5382-8c6e-b81dc00efeb7",
+      "name": "Men I Trust",
+      "slug": "men-i-trust",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5ebfd30ebd7e80dad6b2383aab0",
+      "bio": null
+    },
+    {
+      "id": "e58fbc77-da3d-5963-af13-34a02fe6407b",
+      "name": "Akina Nakamori",
+      "slug": "akina-nakamori",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb885d218b2f089119429e6852",
+      "bio": null
+    },
+    {
+      "id": "a63aa41b-f73d-58c8-add0-63dc7ee83af8",
+      "name": "Florence + The Machine",
+      "slug": "florence-the-machine",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb836eb0a7a82eb8f4133ee04d",
+      "bio": null
+    },
+    {
+      "id": "bc8c315a-8906-55b6-80a0-3e1b6abe69e4",
+      "name": "Blood Orange",
+      "slug": "blood-orange",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb82a833d61eafc09c05c24882",
+      "bio": null
+    },
+    {
+      "id": "4ed846e4-2aa8-55d6-bb9f-a0870b647806",
+      "name": "U.S. Girls",
+      "slug": "u-s-girls",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb509249ba024e427566d6da8e",
+      "bio": null
+    },
+    {
+      "id": "99938f40-f2e3-59a6-9600-171796f085b4",
+      "name": "Lykke Li",
+      "slug": "lykke-li",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5ebcca02aff2b0e609b77ca0130",
+      "bio": null
+    },
+    {
+      "id": "bfb5010a-d4bc-5496-9a65-64f5303934f2",
+      "name": "Tennis",
+      "slug": "tennis",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb1ad3046dcf25e6c643382364",
+      "bio": null
+    },
+    {
+      "id": "afe276be-1804-5c41-9556-dd0b6215b4ef",
+      "name": "Oklou",
+      "slug": "oklou",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5ebf8b90fcffca3c4e28564f0e3",
+      "bio": null
+    },
+    {
+      "id": "4e3f3ba3-41fa-5d61-8a3c-e7ff1694443f",
+      "name": "Mark Ronson",
+      "slug": "mark-ronson",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5eb105cc9628c315b29d299fbb4",
+      "bio": null
+    },
+    {
+      "id": "9926ac68-c883-5089-9fbb-2ef7a0201cb7",
+      "name": "Frank Ocean",
+      "slug": "frank-ocean",
+      "imageUrl": "https://i.scdn.co/image/ab6761610000e5ebee3123e593174208f9754fab",
+      "bio": null
+    }
+  ],
+  "albums": [
+    {
+      "id": "7ec791e0-0dcb-555b-9cab-8b00cc2c477a",
+      "title": "No Shape",
+      "artistId": "40eb208c-2909-52e0-b2f0-239235b767f4",
+      "releaseDate": "2017-05-05",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "65a834b8-0bbb-5d78-9ea8-eafd33ba5d8c",
+      "title": "Praise A Lord Who Chews But Which Does Not Consume; (Or Simply, Hot Between Worlds)",
+      "artistId": "d815d44a-3abc-5678-90dc-5afac65db71d",
+      "releaseDate": "2023-03-17",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "f0f37b89-c813-591e-a681-a68e36ab2838",
+      "title": "SOS",
+      "artistId": "f87b217b-b4e7-51d0-828d-5876b644a865",
+      "releaseDate": "2022-12-09",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "78b8431e-f739-5eab-844d-f9dc3575b895",
+      "title": "I See You",
+      "artistId": "3de5e9ca-cd0d-5fca-b4a3-48aa2b588f11",
+      "releaseDate": "2017-01-13",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "01d56f47-d8d2-582a-baf3-d8d73481d66f",
+      "title": "Desire, I Want To Turn Into You",
+      "artistId": "f2a1772f-5f39-5506-86f8-703baeda19c3",
+      "releaseDate": "2023-02-14",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "1450954d-a6cb-5cea-a089-8e0daed6ad71",
+      "title": "LP1",
+      "artistId": "f3f719d7-c46d-5579-a93e-2dff6b329ace",
+      "releaseDate": "2014-08-11",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "1a4ab2f3-5e06-51fa-b52f-c601a0f8586d",
+      "title": "Red Moon In Venus",
+      "artistId": "0f90189e-7dc2-5bc2-a048-f658494b980a",
+      "releaseDate": "2023-03-03",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "7d9f0f44-f86d-56f5-8005-6421b54bc2bc",
+      "title": "Raven",
+      "artistId": "3ac12a65-d409-52fe-ade1-6a923e448282",
+      "releaseDate": "2023-02-10",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "2f055ddf-b6c7-5f01-bc72-477d1f7888d9",
+      "title": "Timely!!",
+      "artistId": "b369b8fd-f965-56f4-bceb-bc3291018350",
+      "releaseDate": "1983-12-05",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "8dbad81c-7a9e-5b5f-bfa5-23bba2082000",
+      "title": "Un Verano Sin Ti",
+      "artistId": "e455120a-1331-59b6-b2a4-9ceab394cf49",
+      "releaseDate": "2022-05-06",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "aa4e2134-45ac-5d68-a0d7-f6c7baa9028b",
+      "title": "CAPRISONGS",
+      "artistId": "f3f719d7-c46d-5579-a93e-2dff6b329ace",
+      "releaseDate": "2022-01-14",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "0b31f2e9-8e1a-5f97-89d8-7e08c2a662c7",
+      "title": "Did you know that there's a tunnel under Ocean Blvd",
+      "artistId": "efd297fe-1c19-58f1-89d2-5d2fb23f6899",
+      "releaseDate": "2023-03-24",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "cb8c6f01-c72e-5db0-a50d-c5e6ae70f844",
+      "title": "Nine Inch Noize",
+      "artistId": "93966c24-89e5-5504-8083-251530df20d8",
+      "releaseDate": "2026-04-17",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "f83278da-7301-5506-8a7e-bdfab77f0070",
+      "title": "Flower Boy",
+      "artistId": "9cddb85d-c27d-5523-ac51-57a71068346d",
+      "releaseDate": "2017-07-21",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "ffc7fb95-7858-56b9-8eb7-23c33552d00c",
+      "title": "A Seat at the Table",
+      "artistId": "fc966b3c-c599-51be-8e61-4d3c0f7dbd46",
+      "releaseDate": "2016-09-30",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "eafd40c7-20a1-534a-bae6-a9a4482d1ab7",
+      "title": "And In The Darkness, Hearts Aglow",
+      "artistId": "95f95f35-40ab-54bd-8cea-57891f44772f",
+      "releaseDate": "2022-11-18",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "3a1c0dda-c29b-5d58-a0e7-49dd2ceaa437",
+      "title": "Equus Caballus",
+      "artistId": "35af025c-d592-5382-8c6e-b81dc00efeb7",
+      "releaseDate": "2025-05-06",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "f927c6c8-bfca-5c00-b6ac-f4cea47f8dc7",
+      "title": "Pang",
+      "artistId": "f2a1772f-5f39-5506-86f8-703baeda19c3",
+      "releaseDate": "2019-10-18",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "7a6256ce-4d48-515a-bfb3-385427f010e0",
+      "title": "BEST",
+      "artistId": "e58fbc77-da3d-5963-af13-34a02fe6407b",
+      "releaseDate": "1986-04-01",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "241db7fc-4868-5478-9712-911d2544f928",
+      "title": "How Big, How Blue, How Beautiful (Deluxe)",
+      "artistId": "a63aa41b-f73d-58c8-add0-63dc7ee83af8",
+      "releaseDate": "2015-05-29",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "f1d6fcb7-dafc-56ec-a296-58a43acd9849",
+      "title": "Negro Swan",
+      "artistId": "bc8c315a-8906-55b6-80a0-3e1b6abe69e4",
+      "releaseDate": "2018-08-24",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "e33fd913-3ce2-5a1e-8bb5-57f13fbd1610",
+      "title": "In A Poem Unlimited",
+      "artistId": "4ed846e4-2aa8-55d6-bb9f-a0870b647806",
+      "releaseDate": "2018-02-16",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "e5d9fc99-3e5a-5a43-9cbc-dff5abd85733",
+      "title": "I Never Learn",
+      "artistId": "99938f40-f2e3-59a6-9600-171796f085b4",
+      "releaseDate": "2014-04-25",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "6fd8473d-a867-58c6-8231-8f1e97b785bd",
+      "title": "Face Down In The Garden",
+      "artistId": "bfb5010a-d4bc-5496-9a65-64f5303934f2",
+      "releaseDate": "2025-04-25",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "02b76b1e-c409-560d-8a65-7f8cd33014ad",
+      "title": "choke enough",
+      "artistId": "afe276be-1804-5c41-9556-dd0b6215b4ef",
+      "releaseDate": "2025-02-07",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "8aa3f0d4-df7c-5a07-998a-24019fe1ef25",
+      "title": "Late Night Feelings",
+      "artistId": "4e3f3ba3-41fa-5d61-8a3c-e7ff1694443f",
+      "releaseDate": "2019-06-21",
+      "genre": null,
+      "description": null
+    },
+    {
+      "id": "e066cfe6-ec19-52bf-8fa0-72a85ec418b4",
+      "title": "Blonde",
+      "artistId": "9926ac68-c883-5089-9fbb-2ef7a0201cb7",
+      "releaseDate": "2016-08-20",
+      "genre": null,
+      "description": null
+    }
+  ],
+  "products": [
+    {
+      "id": "968a380f-13e3-5506-b8a4-34e2bbad0526",
+      "albumId": "7ec791e0-0dcb-555b-9cab-8b00cc2c477a",
+      "sku": "VINYL-PERFUMEGENIUS-NOSHAPE-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "264.90",
+      "compareAtPrice": null,
+      "stockQuantity": 4,
+      "isImported": true,
+      "createdAt": "2026-09-01T18:00:00.000Z"
+    },
+    {
+      "id": "84366301-5968-5e3e-a581-e004c1f3d257",
+      "albumId": "65a834b8-0bbb-5d78-9ea8-eafd33ba5d8c",
+      "sku": "VINYL-YVESTUMOR-PRAISEALORDWHOCHEW-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "209.90",
+      "compareAtPrice": null,
+      "stockQuantity": 9,
+      "isImported": true,
+      "createdAt": "2026-09-01T17:00:00.000Z"
+    },
+    {
+      "id": "f50f5c84-f6b6-51b4-a81b-e78d2d224cd5",
+      "albumId": "f0f37b89-c813-591e-a681-a68e36ab2838",
+      "sku": "VINYL-SZA-SOS-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "200.90",
+      "compareAtPrice": null,
+      "stockQuantity": 12,
+      "isImported": true,
+      "createdAt": "2026-09-01T16:00:00.000Z"
+    },
+    {
+      "id": "4bc03f2b-0d30-5670-9a9c-4596fdfe8eb2",
+      "albumId": "78b8431e-f739-5eab-844d-f9dc3575b895",
+      "sku": "VINYL-THEXX-ISEEYOU-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "259.90",
+      "compareAtPrice": null,
+      "stockQuantity": 5,
+      "isImported": true,
+      "createdAt": "2026-09-01T15:00:00.000Z"
+    },
+    {
+      "id": "39120fba-5264-58c6-bd56-2ef6e6620632",
+      "albumId": "01d56f47-d8d2-582a-baf3-d8d73481d66f",
+      "sku": "VINYL-CAROLINEPOLACH-DESIREIWANTTOTURNI-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "265.90",
+      "compareAtPrice": null,
+      "stockQuantity": 12,
+      "isImported": true,
+      "createdAt": "2026-09-01T14:00:00.000Z"
+    },
+    {
+      "id": "e872751b-8ace-5770-97d8-2cb5d6eeb7e2",
+      "albumId": "1450954d-a6cb-5cea-a089-8e0daed6ad71",
+      "sku": "VINYL-FKATWIGS-LP1-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "251.90",
+      "compareAtPrice": null,
+      "stockQuantity": 7,
+      "isImported": true,
+      "createdAt": "2026-09-01T13:00:00.000Z"
+    },
+    {
+      "id": "0b4e8d66-c1a4-52c4-abbe-d524ff1f68af",
+      "albumId": "1a4ab2f3-5e06-51fa-b52f-c601a0f8586d",
+      "sku": "VINYL-KALIUCHIS-REDMOONINVENUS-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "279.90",
+      "compareAtPrice": null,
+      "stockQuantity": 10,
+      "isImported": true,
+      "createdAt": "2026-09-01T12:00:00.000Z"
+    },
+    {
+      "id": "dc7b05c5-0684-5299-83eb-67f5e3828b78",
+      "albumId": "7d9f0f44-f86d-56f5-8005-6421b54bc2bc",
+      "sku": "VINYL-KELELA-RAVEN-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "265.90",
+      "compareAtPrice": null,
+      "stockQuantity": 8,
+      "isImported": true,
+      "createdAt": "2026-09-01T11:00:00.000Z"
+    },
+    {
+      "id": "1aedb804-5d43-5fab-a956-d7a93acb4b00",
+      "albumId": "2f055ddf-b6c7-5f01-bc72-477d1f7888d9",
+      "sku": "VINYL-ANRI-TIMELY-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "185.90",
+      "compareAtPrice": null,
+      "stockQuantity": 11,
+      "isImported": true,
+      "createdAt": "2026-09-01T10:00:00.000Z"
+    },
+    {
+      "id": "fed83090-510d-59b3-9f4d-6a7664207082",
+      "albumId": "8dbad81c-7a9e-5b5f-bfa5-23bba2082000",
+      "sku": "VINYL-BADBUNNY-UNVERANOSINTI-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "218.90",
+      "compareAtPrice": null,
+      "stockQuantity": 10,
+      "isImported": true,
+      "createdAt": "2026-09-01T09:00:00.000Z"
+    },
+    {
+      "id": "5c8d0c70-eacd-5d79-b4b2-4e1b2a13071d",
+      "albumId": "aa4e2134-45ac-5d68-a0d7-f6c7baa9028b",
+      "sku": "VINYL-FKATWIGS-CAPRISONGS-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "199.90",
+      "compareAtPrice": null,
+      "stockQuantity": 8,
+      "isImported": true,
+      "createdAt": "2026-09-01T08:00:00.000Z"
+    },
+    {
+      "id": "d7476019-2433-5afc-b070-7fd799fdbe65",
+      "albumId": "0b31f2e9-8e1a-5f97-89d8-7e08c2a662c7",
+      "sku": "VINYL-LANADELREY-DIDYOUKNOWTHATTHER-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "240.90",
+      "compareAtPrice": null,
+      "stockQuantity": 11,
+      "isImported": true,
+      "createdAt": "2026-09-01T07:00:00.000Z"
+    },
+    {
+      "id": "86d64985-e5ef-5fc8-b01d-7bbfa08cf5f0",
+      "albumId": "cb8c6f01-c72e-5db0-a50d-c5e6ae70f844",
+      "sku": "VINYL-NINEINCHNAILSB-NINEINCHNOIZE-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "252.90",
+      "compareAtPrice": null,
+      "stockQuantity": 10,
+      "isImported": true,
+      "createdAt": "2026-09-01T06:00:00.000Z"
+    },
+    {
+      "id": "aeaf79aa-e250-5d84-9af7-150109caf12d",
+      "albumId": "f83278da-7301-5506-8a7e-bdfab77f0070",
+      "sku": "VINYL-TYLERTHECREATO-FLOWERBOY-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "251.90",
+      "compareAtPrice": null,
+      "stockQuantity": 5,
+      "isImported": true,
+      "createdAt": "2026-09-01T05:00:00.000Z"
+    },
+    {
+      "id": "351dd90b-a656-5d7b-b847-dfa93b694051",
+      "albumId": "ffc7fb95-7858-56b9-8eb7-23c33552d00c",
+      "sku": "VINYL-SOLANGE-ASEATATTHETABLE-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "237.90",
+      "compareAtPrice": null,
+      "stockQuantity": 4,
+      "isImported": true,
+      "createdAt": "2026-09-01T04:00:00.000Z"
+    },
+    {
+      "id": "eda1c3f9-9591-5b0e-80f5-c32080c08d66",
+      "albumId": "eafd40c7-20a1-534a-bae6-a9a4482d1ab7",
+      "sku": "VINYL-WEYESBLOOD-ANDINTHEDARKNESSHE-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "219.90",
+      "compareAtPrice": null,
+      "stockQuantity": 4,
+      "isImported": true,
+      "createdAt": "2026-09-01T03:00:00.000Z"
+    },
+    {
+      "id": "82713c0f-5d21-5548-a813-2af81656aca6",
+      "albumId": "3a1c0dda-c29b-5d58-a0e7-49dd2ceaa437",
+      "sku": "VINYL-MENITRUST-EQUUSCABALLUS-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "264.90",
+      "compareAtPrice": null,
+      "stockQuantity": 12,
+      "isImported": true,
+      "createdAt": "2026-09-01T02:00:00.000Z"
+    },
+    {
+      "id": "67c72e5e-7a29-5cf8-99f1-12c4365a528e",
+      "albumId": "f927c6c8-bfca-5c00-b6ac-f4cea47f8dc7",
+      "sku": "VINYL-CAROLINEPOLACH-PANG-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "279.90",
+      "compareAtPrice": null,
+      "stockQuantity": 10,
+      "isImported": true,
+      "createdAt": "2026-09-01T01:00:00.000Z"
+    },
+    {
+      "id": "b81061b4-5e2a-53ad-bd76-a933a98aef6d",
+      "albumId": "7a6256ce-4d48-515a-bfb3-385427f010e0",
+      "sku": "VINYL-AKINANAKAMORI-BEST-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "184.90",
+      "compareAtPrice": null,
+      "stockQuantity": 8,
+      "isImported": true,
+      "createdAt": "2026-09-01T00:00:00.000Z"
+    },
+    {
+      "id": "8fbe6b8f-2fe3-5d4c-a702-290e9572a728",
+      "albumId": "241db7fc-4868-5478-9712-911d2544f928",
+      "sku": "VINYL-FLORENCETHEMAC-HOWBIGHOWBLUEHOWBE-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "257.90",
+      "compareAtPrice": null,
+      "stockQuantity": 12,
+      "isImported": true,
+      "createdAt": "2026-08-31T23:00:00.000Z"
+    },
+    {
+      "id": "7f920146-ae9a-51ea-a791-7e4a88481599",
+      "albumId": "f1d6fcb7-dafc-56ec-a296-58a43acd9849",
+      "sku": "VINYL-BLOODORANGE-NEGROSWAN-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "257.90",
+      "compareAtPrice": null,
+      "stockQuantity": 5,
+      "isImported": true,
+      "createdAt": "2026-08-31T22:00:00.000Z"
+    },
+    {
+      "id": "996ec6ba-97b1-5755-b939-27d950e26f0c",
+      "albumId": "e33fd913-3ce2-5a1e-8bb5-57f13fbd1610",
+      "sku": "VINYL-USGIRLS-INAPOEMUNLIMITED-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "207.90",
+      "compareAtPrice": null,
+      "stockQuantity": 5,
+      "isImported": true,
+      "createdAt": "2026-08-31T21:00:00.000Z"
+    },
+    {
+      "id": "61371abb-a5b5-57dd-b7e7-1056583800e9",
+      "albumId": "e5d9fc99-3e5a-5a43-9cbc-dff5abd85733",
+      "sku": "VINYL-LYKKELI-INEVERLEARN-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "204.90",
+      "compareAtPrice": null,
+      "stockQuantity": 6,
+      "isImported": true,
+      "createdAt": "2026-08-31T20:00:00.000Z"
+    },
+    {
+      "id": "ada3f9eb-3be6-55c4-ac68-bf7682e38207",
+      "albumId": "6fd8473d-a867-58c6-8231-8f1e97b785bd",
+      "sku": "VINYL-TENNIS-FACEDOWNINTHEGARDE-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "268.90",
+      "compareAtPrice": null,
+      "stockQuantity": 10,
+      "isImported": true,
+      "createdAt": "2026-08-31T19:00:00.000Z"
+    },
+    {
+      "id": "d37422c0-58c7-5ec3-b66c-1fb2a69d9224",
+      "albumId": "02b76b1e-c409-560d-8a65-7f8cd33014ad",
+      "sku": "VINYL-OKLOU-CHOKEENOUGH-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "276.90",
+      "compareAtPrice": null,
+      "stockQuantity": 4,
+      "isImported": true,
+      "createdAt": "2026-08-31T18:00:00.000Z"
+    },
+    {
+      "id": "b86d6f20-8d20-59a7-9fb9-6e29d604f79f",
+      "albumId": "8aa3f0d4-df7c-5a07-998a-24019fe1ef25",
+      "sku": "VINYL-MARKRONSON-LATENIGHTFEELINGS-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "184.90",
+      "compareAtPrice": null,
+      "stockQuantity": 7,
+      "isImported": true,
+      "createdAt": "2026-08-31T17:00:00.000Z"
+    },
+    {
+      "id": "3e2bdc84-a444-5e84-b2f7-11ccc4379929",
+      "albumId": "e066cfe6-ec19-52bf-8fa0-72a85ec418b4",
+      "sku": "VINYL-FRANKOCEAN-BLONDE-STD",
+      "format": "vinyl",
+      "edition": "standard",
+      "price": "266.90",
+      "compareAtPrice": null,
+      "stockQuantity": 11,
+      "isImported": true,
+      "createdAt": "2026-08-31T16:00:00.000Z"
+    }
+  ],
+  "productImages": [
+    {
+      "id": "a1235862-5d2b-5a86-8120-ca2170b1db42",
+      "productId": "968a380f-13e3-5506-b8a4-34e2bbad0526",
+      "url": "https://i.scdn.co/image/ab67616d0000b2738fdf12fe7f25d791a78375da",
+      "position": 0,
+      "altText": "No Shape by Perfume Genius — album cover"
+    },
+    {
+      "id": "6288c6e6-2b81-524a-bc28-c0697cdbb084",
+      "productId": "84366301-5968-5e3e-a581-e004c1f3d257",
+      "url": "https://i.scdn.co/image/ab67616d0000b273eab75988d94b573becaaab12",
+      "position": 0,
+      "altText": "Praise A Lord Who Chews But Which Does Not Consume; (Or Simply, Hot Between Worlds) by Yves Tumor — album cover"
+    },
+    {
+      "id": "0839a8e2-8e5d-52e9-ad31-3d82df6c7669",
+      "productId": "f50f5c84-f6b6-51b4-a81b-e78d2d224cd5",
+      "url": "https://i.scdn.co/image/ab67616d0000b273bc18bdade69ec5ef0bb25b17",
+      "position": 0,
+      "altText": "SOS by SZA — album cover"
+    },
+    {
+      "id": "0096bb4f-ef7d-5cb4-a374-19823a013265",
+      "productId": "4bc03f2b-0d30-5670-9a9c-4596fdfe8eb2",
+      "url": "https://i.scdn.co/image/ab67616d0000b273fa132d6237850ac3f29e3af3",
+      "position": 0,
+      "altText": "I See You by The xx — album cover"
+    },
+    {
+      "id": "911a888e-57bf-521b-ae20-00f8615c379f",
+      "productId": "39120fba-5264-58c6-bd56-2ef6e6620632",
+      "url": "https://i.scdn.co/image/ab67616d0000b273de17893c581b6f4fbeba51e1",
+      "position": 0,
+      "altText": "Desire, I Want To Turn Into You by Caroline Polachek — album cover"
+    },
+    {
+      "id": "a536f21e-edee-54ee-bd16-6057e5d1747d",
+      "productId": "e872751b-8ace-5770-97d8-2cb5d6eeb7e2",
+      "url": "https://i.scdn.co/image/ab67616d0000b27377a39a4e1d5d0f24dac1130a",
+      "position": 0,
+      "altText": "LP1 by FKA twigs — album cover"
+    },
+    {
+      "id": "263c9c89-9610-5da2-a316-c65a089ddb87",
+      "productId": "0b4e8d66-c1a4-52c4-abbe-d524ff1f68af",
+      "url": "https://i.scdn.co/image/ab67616d0000b273e3d0be8859fc9b97c2a8a43e",
+      "position": 0,
+      "altText": "Red Moon In Venus by Kali Uchis — album cover"
+    },
+    {
+      "id": "829e15c5-54b2-5d5b-ab7d-6772be3ecd46",
+      "productId": "dc7b05c5-0684-5299-83eb-67f5e3828b78",
+      "url": "https://i.scdn.co/image/ab67616d0000b2732396dfe4d63814cd2293ab3f",
+      "position": 0,
+      "altText": "Raven by Kelela — album cover"
+    },
+    {
+      "id": "41b2c800-fb71-5bb6-bf8f-e98089116d27",
+      "productId": "1aedb804-5d43-5fab-a956-d7a93acb4b00",
+      "url": "https://i.scdn.co/image/ab67616d0000b273cfd93d36fe2365f9436587d1",
+      "position": 0,
+      "altText": "Timely!! by Anri — album cover"
+    },
+    {
+      "id": "b4a50b03-ce19-5f40-8b18-2bcae5da1537",
+      "productId": "fed83090-510d-59b3-9f4d-6a7664207082",
+      "url": "https://i.scdn.co/image/ab67616d0000b27349d694203245f241a1bcaa72",
+      "position": 0,
+      "altText": "Un Verano Sin Ti by Bad Bunny — album cover"
+    },
+    {
+      "id": "e0e72aa4-9eb7-573c-a342-9039ddf89c7c",
+      "productId": "5c8d0c70-eacd-5d79-b4b2-4e1b2a13071d",
+      "url": "https://i.scdn.co/image/ab67616d0000b273da500ca98cc1971375daab32",
+      "position": 0,
+      "altText": "CAPRISONGS by FKA twigs — album cover"
+    },
+    {
+      "id": "2b5a8bb3-1d11-514d-aca6-bc69bd883a38",
+      "productId": "d7476019-2433-5afc-b070-7fd799fdbe65",
+      "url": "https://i.scdn.co/image/ab67616d0000b27359ae8cf65d498afdd5585634",
+      "position": 0,
+      "altText": "Did you know that there's a tunnel under Ocean Blvd by Lana Del Rey — album cover"
+    },
+    {
+      "id": "83edbbf1-ddc0-5859-879d-6bba1a63b796",
+      "productId": "86d64985-e5ef-5fc8-b01d-7bbfa08cf5f0",
+      "url": "https://i.scdn.co/image/ab67616d0000b27358a78d2b246cfd738afb2e73",
+      "position": 0,
+      "altText": "Nine Inch Noize by Nine Inch Nails & Boys Noize — album cover"
+    },
+    {
+      "id": "c1670fc1-10f5-5756-a0c1-d25eca1c4eb3",
+      "productId": "aeaf79aa-e250-5d84-9af7-150109caf12d",
+      "url": "https://i.scdn.co/image/ab67616d0000b2738940ac99f49e44f59e6f7fb3",
+      "position": 0,
+      "altText": "Flower Boy by Tyler, The Creator — album cover"
+    },
+    {
+      "id": "ba3def9c-6e81-5438-b944-7c640e59f0a7",
+      "productId": "351dd90b-a656-5d7b-b847-dfa93b694051",
+      "url": "https://i.scdn.co/image/ab67616d0000b2735fbf6306df238e6b7356ac03",
+      "position": 0,
+      "altText": "A Seat at the Table by Solange — album cover"
+    },
+    {
+      "id": "565cd1d6-97e2-51b1-9b31-bc33c87c7044",
+      "productId": "eda1c3f9-9591-5b0e-80f5-c32080c08d66",
+      "url": "https://i.scdn.co/image/ab67616d0000b273db8ab490bcedb6e518c37e6e",
+      "position": 0,
+      "altText": "And In The Darkness, Hearts Aglow by Weyes Blood — album cover"
+    },
+    {
+      "id": "470fb76f-00a2-52dd-a7e3-1a786a36a7a0",
+      "productId": "82713c0f-5d21-5548-a813-2af81656aca6",
+      "url": "https://i.scdn.co/image/ab67616d0000b273dcfa162250c7d0feed61d638",
+      "position": 0,
+      "altText": "Equus Caballus by Men I Trust — album cover"
+    },
+    {
+      "id": "7a9622e0-e5b5-5dd8-ba92-846d0c1cd6b0",
+      "productId": "67c72e5e-7a29-5cf8-99f1-12c4365a528e",
+      "url": "https://i.scdn.co/image/ab67616d0000b273bd87b166ce7b295e477a64c0",
+      "position": 0,
+      "altText": "Pang by Caroline Polachek — album cover"
+    },
+    {
+      "id": "5bff2e9f-a62f-5a3a-99e8-74684aadef3d",
+      "productId": "b81061b4-5e2a-53ad-bd76-a933a98aef6d",
+      "url": "https://i.scdn.co/image/ab67616d0000b273bf40a826d393c5aab0d8d910",
+      "position": 0,
+      "altText": "BEST by Akina Nakamori — album cover"
+    },
+    {
+      "id": "461af001-e7b3-5139-9a99-253396d9f9c0",
+      "productId": "8fbe6b8f-2fe3-5d4c-a702-290e9572a728",
+      "url": "https://i.scdn.co/image/ab67616d0000b2737f89eb18e64f268561d81c42",
+      "position": 0,
+      "altText": "How Big, How Blue, How Beautiful (Deluxe) by Florence + The Machine — album cover"
+    },
+    {
+      "id": "e211d031-0b53-57d7-a402-8c90d7c4afbd",
+      "productId": "7f920146-ae9a-51ea-a791-7e4a88481599",
+      "url": "https://i.scdn.co/image/ab67616d0000b27347dd2ca47ec9bf14559e17c6",
+      "position": 0,
+      "altText": "Negro Swan by Blood Orange — album cover"
+    },
+    {
+      "id": "8630f8be-a21a-562f-b982-205376f38c49",
+      "productId": "996ec6ba-97b1-5755-b939-27d950e26f0c",
+      "url": "https://i.scdn.co/image/ab67616d0000b273a996850daeccfe092d6b46d7",
+      "position": 0,
+      "altText": "In A Poem Unlimited by U.S. Girls — album cover"
+    },
+    {
+      "id": "1b61fddc-a582-504f-89a0-4a0ea7facfd4",
+      "productId": "61371abb-a5b5-57dd-b7e7-1056583800e9",
+      "url": "https://i.scdn.co/image/ab67616d0000b273de6daafaaa078aaa2e1ff87a",
+      "position": 0,
+      "altText": "I Never Learn by Lykke Li — album cover"
+    },
+    {
+      "id": "ba0510e4-38a1-549b-8387-98e018534735",
+      "productId": "ada3f9eb-3be6-55c4-ac68-bf7682e38207",
+      "url": "https://i.scdn.co/image/ab67616d0000b273ae38866759a2bc6d0e30fb80",
+      "position": 0,
+      "altText": "Face Down In The Garden by Tennis — album cover"
+    },
+    {
+      "id": "e4ac4f28-569d-5500-979b-d0b9e5a33fbf",
+      "productId": "d37422c0-58c7-5ec3-b66c-1fb2a69d9224",
+      "url": "https://i.scdn.co/image/ab67616d0000b27382cd01439c783e21898a9f84",
+      "position": 0,
+      "altText": "choke enough by Oklou — album cover"
+    },
+    {
+      "id": "dbd2fa57-ec89-5bff-bf50-b6c4f7fe03c8",
+      "productId": "b86d6f20-8d20-59a7-9fb9-6e29d604f79f",
+      "url": "https://i.scdn.co/image/ab67616d0000b273de087ae2924d2c1654f60d74",
+      "position": 0,
+      "altText": "Late Night Feelings by Mark Ronson — album cover"
+    },
+    {
+      "id": "9eaf90b4-2dd7-5cef-863c-2eb1e1b6c030",
+      "productId": "3e2bdc84-a444-5e84-b2f7-11ccc4379929",
+      "url": "https://i.scdn.co/image/ab67616d0000b273c5649add07ed3720be9d5526",
+      "position": 0,
+      "altText": "Blonde by Frank Ocean — album cover"
+    }
+  ],
+  "categories": [],
+  "productCategories": [],
+  "productTags": [],
+  "inventoryMovements": [
+    {
+      "id": "2319de4c-5374-5103-befb-c97a2a894fdc",
+      "productId": "968a380f-13e3-5506-b8a4-34e2bbad0526",
+      "type": "inbound",
+      "quantity": 4,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "e4f6e6e1-a49c-5c98-ad68-aef8c0410ccf",
+      "productId": "84366301-5968-5e3e-a581-e004c1f3d257",
+      "type": "inbound",
+      "quantity": 9,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "d089c5fa-6649-5c28-bba5-5908ae74c4e2",
+      "productId": "f50f5c84-f6b6-51b4-a81b-e78d2d224cd5",
+      "type": "inbound",
+      "quantity": 12,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "bc663e8e-5d8c-5a0e-974c-fac1c02a329e",
+      "productId": "4bc03f2b-0d30-5670-9a9c-4596fdfe8eb2",
+      "type": "inbound",
+      "quantity": 5,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "86688846-8d0e-5268-a771-db37a1b812a5",
+      "productId": "39120fba-5264-58c6-bd56-2ef6e6620632",
+      "type": "inbound",
+      "quantity": 12,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "0fb11204-ee42-55e6-9f79-25a2fdea347d",
+      "productId": "e872751b-8ace-5770-97d8-2cb5d6eeb7e2",
+      "type": "inbound",
+      "quantity": 7,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "77b6ce13-7ba0-507a-891b-2ba69293bc69",
+      "productId": "0b4e8d66-c1a4-52c4-abbe-d524ff1f68af",
+      "type": "inbound",
+      "quantity": 10,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "c08aafba-0b37-52ac-a7fa-c2caf099902a",
+      "productId": "dc7b05c5-0684-5299-83eb-67f5e3828b78",
+      "type": "inbound",
+      "quantity": 8,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "4de998df-8327-541a-be34-92bcf512c445",
+      "productId": "1aedb804-5d43-5fab-a956-d7a93acb4b00",
+      "type": "inbound",
+      "quantity": 11,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "73e8aac3-a908-5148-ae89-b1e734151c9e",
+      "productId": "fed83090-510d-59b3-9f4d-6a7664207082",
+      "type": "inbound",
+      "quantity": 10,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "060df5b4-fabe-5de1-8d9d-7d1c4b64ac63",
+      "productId": "5c8d0c70-eacd-5d79-b4b2-4e1b2a13071d",
+      "type": "inbound",
+      "quantity": 8,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "c99a01b9-7dac-55f5-9302-cb9ac4ef16e4",
+      "productId": "d7476019-2433-5afc-b070-7fd799fdbe65",
+      "type": "inbound",
+      "quantity": 11,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "9afdf219-3ba5-59e8-b59f-bfa17b5a158c",
+      "productId": "86d64985-e5ef-5fc8-b01d-7bbfa08cf5f0",
+      "type": "inbound",
+      "quantity": 10,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "63674b7a-e08d-5779-aaf8-f1b186bbe4d7",
+      "productId": "aeaf79aa-e250-5d84-9af7-150109caf12d",
+      "type": "inbound",
+      "quantity": 5,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "4e32c0ba-66d3-5109-8d39-608a7f5f08ca",
+      "productId": "351dd90b-a656-5d7b-b847-dfa93b694051",
+      "type": "inbound",
+      "quantity": 4,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "f3b19ad8-8deb-5412-8ff3-3454a52e6120",
+      "productId": "eda1c3f9-9591-5b0e-80f5-c32080c08d66",
+      "type": "inbound",
+      "quantity": 4,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "6e17d47f-532f-5398-b29b-a2a36117620a",
+      "productId": "82713c0f-5d21-5548-a813-2af81656aca6",
+      "type": "inbound",
+      "quantity": 12,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "ba7442dd-19b6-5544-9b00-06627a04d88a",
+      "productId": "67c72e5e-7a29-5cf8-99f1-12c4365a528e",
+      "type": "inbound",
+      "quantity": 10,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "4e68c9f5-86db-52fc-a561-dbb24fe02b00",
+      "productId": "b81061b4-5e2a-53ad-bd76-a933a98aef6d",
+      "type": "inbound",
+      "quantity": 8,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "84665ea5-d281-5bb3-b583-e11a8296e97a",
+      "productId": "8fbe6b8f-2fe3-5d4c-a702-290e9572a728",
+      "type": "inbound",
+      "quantity": 12,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "30252dad-6b05-5fb3-acb6-6162d45183b0",
+      "productId": "7f920146-ae9a-51ea-a791-7e4a88481599",
+      "type": "inbound",
+      "quantity": 5,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "ba2cdbb2-4459-5747-93a1-aff5578dcb76",
+      "productId": "996ec6ba-97b1-5755-b939-27d950e26f0c",
+      "type": "inbound",
+      "quantity": 5,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "f52481d2-4b0f-5a6d-96a6-6b859380dd68",
+      "productId": "61371abb-a5b5-57dd-b7e7-1056583800e9",
+      "type": "inbound",
+      "quantity": 6,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "3157c898-551c-56d2-a2d5-059334bb62d8",
+      "productId": "ada3f9eb-3be6-55c4-ac68-bf7682e38207",
+      "type": "inbound",
+      "quantity": 10,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "9c7fda98-bf17-5140-bc66-21f6639fb8c7",
+      "productId": "d37422c0-58c7-5ec3-b66c-1fb2a69d9224",
+      "type": "inbound",
+      "quantity": 4,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "3b0f1f16-4e91-51fd-b59e-84e73501ae21",
+      "productId": "b86d6f20-8d20-59a7-9fb9-6e29d604f79f",
+      "type": "inbound",
+      "quantity": 7,
+      "reason": "Initial seed stock"
+    },
+    {
+      "id": "5d586e13-8875-5fa3-b55a-88ccd1bceaef",
+      "productId": "3e2bdc84-a444-5e84-b2f7-11ccc4379929",
+      "type": "inbound",
+      "quantity": 11,
+      "reason": "Initial seed stock"
+    }
+  ],
+  "featuredSections": [
+    {
+      "id": "b0d71e1b-7d6f-450b-ba82-2912fbee0263",
+      "slug": "home-releases",
+      "title": "Lançamentos",
+      "type": "carousel",
+      "position": 0
+    },
+    {
+      "id": "44430e26-4b40-4955-822f-6a892f542f5c",
+      "slug": "home-recommendations",
+      "title": "Recomendações",
+      "type": "carousel",
+      "position": 1
+    }
+  ],
+  "featuredItems": [
+    {
+      "id": "bf215351-480d-5300-b311-cb45f8e7e81a",
+      "sectionId": "b0d71e1b-7d6f-450b-ba82-2912fbee0263",
+      "productId": "86d64985-e5ef-5fc8-b01d-7bbfa08cf5f0",
+      "position": 0
+    },
+    {
+      "id": "71d2a9d7-7382-5a88-aee3-999eeb770b7e",
+      "sectionId": "b0d71e1b-7d6f-450b-ba82-2912fbee0263",
+      "productId": "82713c0f-5d21-5548-a813-2af81656aca6",
+      "position": 1
+    },
+    {
+      "id": "28c642db-cefc-5bf7-b910-772c0c5041c7",
+      "sectionId": "b0d71e1b-7d6f-450b-ba82-2912fbee0263",
+      "productId": "ada3f9eb-3be6-55c4-ac68-bf7682e38207",
+      "position": 2
+    },
+    {
+      "id": "179f34e8-87de-53bd-a824-15c355959dad",
+      "sectionId": "b0d71e1b-7d6f-450b-ba82-2912fbee0263",
+      "productId": "d37422c0-58c7-5ec3-b66c-1fb2a69d9224",
+      "position": 3
+    },
+    {
+      "id": "05246cd3-6617-5de2-afb8-be01b7c2ae26",
+      "sectionId": "b0d71e1b-7d6f-450b-ba82-2912fbee0263",
+      "productId": "d7476019-2433-5afc-b070-7fd799fdbe65",
+      "position": 4
+    },
+    {
+      "id": "8b573289-b34e-5dc8-bcc3-f059e920226d",
+      "sectionId": "44430e26-4b40-4955-822f-6a892f542f5c",
+      "productId": "968a380f-13e3-5506-b8a4-34e2bbad0526",
+      "position": 0
+    },
+    {
+      "id": "b635f3b1-95b6-5ee1-a81a-df1b3a2044f7",
+      "sectionId": "44430e26-4b40-4955-822f-6a892f542f5c",
+      "productId": "84366301-5968-5e3e-a581-e004c1f3d257",
+      "position": 1
+    },
+    {
+      "id": "9ff4eb60-4d3e-5e77-b7f5-807e4109889b",
+      "sectionId": "44430e26-4b40-4955-822f-6a892f542f5c",
+      "productId": "f50f5c84-f6b6-51b4-a81b-e78d2d224cd5",
+      "position": 2
+    },
+    {
+      "id": "fa72b51f-64eb-5cd9-94e4-7538c9f6be0f",
+      "sectionId": "44430e26-4b40-4955-822f-6a892f542f5c",
+      "productId": "4bc03f2b-0d30-5670-9a9c-4596fdfe8eb2",
+      "position": 3
+    },
+    {
+      "id": "b2312f89-62d1-5a62-9e03-1ab48c623022",
+      "sectionId": "44430e26-4b40-4955-822f-6a892f542f5c",
+      "productId": "39120fba-5264-58c6-bd56-2ef6e6620632",
+      "position": 4
+    },
+    {
+      "id": "83125908-dd2a-57ca-af4b-26f4563fdf84",
+      "sectionId": "44430e26-4b40-4955-822f-6a892f542f5c",
+      "productId": "e872751b-8ace-5770-97d8-2cb5d6eeb7e2",
+      "position": 5
+    },
+    {
+      "id": "e2aed852-3a4b-5dc0-bbcd-1b177046b6e5",
+      "sectionId": "44430e26-4b40-4955-822f-6a892f542f5c",
+      "productId": "0b4e8d66-c1a4-52c4-abbe-d524ff1f68af",
+      "position": 6
+    },
+    {
+      "id": "679e00af-d754-5c7b-b214-f63a37fcf9ba",
+      "sectionId": "44430e26-4b40-4955-822f-6a892f542f5c",
+      "productId": "dc7b05c5-0684-5299-83eb-67f5e3828b78",
+      "position": 7
+    }
+  ]
+}
