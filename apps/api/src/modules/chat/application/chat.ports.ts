@@ -18,7 +18,7 @@ export interface EmbeddingPort {
 }
 
 export interface KnowledgeSearchOptions {
-  sourceType?: KnowledgeSourceType;
+  sourceType: KnowledgeSourceType;
   limit: number;
   minSimilarity?: number;
 }
@@ -42,7 +42,10 @@ export interface FindRecommendationsInput {
 
 export interface ChatCatalogPort {
   findByIds(productIds: string[]): Promise<ChatRecommendedProduct[]>;
-  findByTextMatch(query: string, limit: number): Promise<ChatRecommendedProduct[]>;
+  findByTextMatch(
+    query: string,
+    limit: number,
+  ): Promise<ChatRecommendedProduct[]>;
   findRecommendations(
     input: FindRecommendationsInput,
   ): Promise<ChatRecommendedProduct[]>;

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { createOllamaClient } from "@spinova/ai";
 import { getAllHelpTopics } from "@spinova/content";
 import {
@@ -13,7 +15,7 @@ import {
   type KnowledgeChunkMetadata,
   type KnowledgeSourceType,
 } from "@spinova/database";
-import { eq, lt, sql } from "@spinova/database/query";
+import { eq, inArray, sql } from "@spinova/database/query";
 import { env } from "@spinova/env/server";
 
 import { EDITION_PT, FORMAT_PT } from "../../domain/catalog-labels.ts";
@@ -28,6 +30,25 @@ interface ChunkDraft {
 }
 
 const EMBED_BATCH_SIZE = 20;
+const DELETE_BATCH_SIZE = 500;
+const CONTENT_HASH_VERSION = 1;
+const EMBED_DOCUMENT_PREFIX = "search_document: ";
+
+const computeContentHash = (chunk: ChunkDraft, embedModel: string): string =>
+  createHash("sha256")
+    .update(
+      JSON.stringify({
+        version: CONTENT_HASH_VERSION,
+        embedModel,
+        embedPrefix: EMBED_DOCUMENT_PREFIX,
+        sourceType: chunk.sourceType,
+        sourceId: chunk.sourceId,
+        title: chunk.title,
+        content: chunk.content,
+        metadata: chunk.metadata,
+      }),
+    )
+    .digest("hex");
 
 const groupValues = <T>(
   rows: T[],
@@ -125,8 +146,8 @@ const buildProductChunks = async (): Promise<ChunkDraft[]> => {
   );
 
   return productRows.map((row) => {
-    const tags = tagsByProduct.get(row.id) ?? [];
-    const cats = categoriesByProduct.get(row.id) ?? [];
+    const tags = [...(tagsByProduct.get(row.id) ?? [])].sort();
+    const cats = [...(categoriesByProduct.get(row.id) ?? [])].sort();
 
     const lines = [
       `Álbum: ${row.title}`,
@@ -154,27 +175,56 @@ const buildProductChunks = async (): Promise<ChunkDraft[]> => {
 };
 
 const run = async () => {
+  const forceReindex = process.argv.includes("--force");
   const ollama = createOllamaClient();
 
   console.log(
-    `[rag:index] Connecting to Ollama at ${env.OLLAMA_BASE_URL} (embed model: ${env.OLLAMA_EMBED_MODEL})`,
+    `[rag:index] Connecting to Ollama at ${env.OLLAMA_BASE_URL} (embed model: ${env.OLLAMA_EMBED_MODEL}${forceReindex ? ", --force" : ""})`,
   );
 
   const helpChunks = buildHelpChunks();
   const productChunks = await buildProductChunks();
-  const allChunks = [...helpChunks, ...productChunks];
+  const allChunks = [...helpChunks, ...productChunks].map((chunk) => ({
+    ...chunk,
+    contentHash: computeContentHash(chunk, env.OLLAMA_EMBED_MODEL),
+  }));
 
   console.log(
     `[rag:index] Prepared ${helpChunks.length} help chunks and ${productChunks.length} product chunks.`,
   );
 
+  const existingRows = await db
+    .select({
+      chunkKey: knowledgeChunks.chunkKey,
+      contentHash: knowledgeChunks.contentHash,
+    })
+    .from(knowledgeChunks);
+  const existingHashByKey = new Map(
+    existingRows.map((row) => [row.chunkKey, row.contentHash]),
+  );
+
+  const chunksToIndex = forceReindex
+    ? allChunks
+    : allChunks.filter(
+        (chunk) => existingHashByKey.get(chunk.chunkKey) !== chunk.contentHash,
+      );
+  const skippedCount = allChunks.length - chunksToIndex.length;
+
+  console.log(
+    `[rag:index] ${chunksToIndex.length} chunks to embed (${skippedCount} unchanged, skipped).`,
+  );
+
   const now = new Date();
   let indexedCount = 0;
 
-  for (let offset = 0; offset < allChunks.length; offset += EMBED_BATCH_SIZE) {
-    const batch = allChunks.slice(offset, offset + EMBED_BATCH_SIZE);
+  for (
+    let offset = 0;
+    offset < chunksToIndex.length;
+    offset += EMBED_BATCH_SIZE
+  ) {
+    const batch = chunksToIndex.slice(offset, offset + EMBED_BATCH_SIZE);
     const embeddings = await ollama.embed(
-      batch.map((item) => `search_document: ${item.content}`),
+      batch.map((item) => `${EMBED_DOCUMENT_PREFIX}${item.content}`),
     );
 
     if (embeddings.length !== batch.length) {
@@ -200,8 +250,11 @@ const run = async () => {
       .onConflictDoUpdate({
         target: knowledgeChunks.chunkKey,
         set: {
+          sourceType: sql`excluded.source_type`,
+          sourceId: sql`excluded.source_id`,
           title: sql`excluded.title`,
           content: sql`excluded.content`,
+          contentHash: sql`excluded.content_hash`,
           metadata: sql`excluded.metadata`,
           embedding: sql`excluded.embedding`,
           updatedAt: sql`excluded.updated_at`,
@@ -209,13 +262,34 @@ const run = async () => {
       });
 
     indexedCount += batch.length;
-    console.log(`[rag:index] Indexed ${indexedCount}/${allChunks.length} chunks`);
+    console.log(
+      `[rag:index] Indexed ${indexedCount}/${chunksToIndex.length} changed chunks`,
+    );
   }
 
-  if (allChunks.length > 0) {
-    await db
-      .delete(knowledgeChunks)
-      .where(lt(knowledgeChunks.updatedAt, now));
+  const currentKeySet = new Set(allChunks.map((chunk) => chunk.chunkKey));
+  const staleKeys = existingRows
+    .map((row) => row.chunkKey)
+    .filter((key) => !currentKeySet.has(key));
+
+  if (staleKeys.length > 0 && currentKeySet.size > 0) {
+    let deletedCount = 0;
+    for (
+      let offset = 0;
+      offset < staleKeys.length;
+      offset += DELETE_BATCH_SIZE
+    ) {
+      const batch = staleKeys.slice(offset, offset + DELETE_BATCH_SIZE);
+      const deleted = await db
+        .delete(knowledgeChunks)
+        .where(inArray(knowledgeChunks.chunkKey, batch))
+        .returning({ chunkKey: knowledgeChunks.chunkKey });
+      deletedCount += deleted.length;
+    }
+
+    if (deletedCount > 0) {
+      console.log(`[rag:index] Removed ${deletedCount} stale chunks.`);
+    }
   }
 
   console.log("[rag:index] Knowledge base indexing completed.");

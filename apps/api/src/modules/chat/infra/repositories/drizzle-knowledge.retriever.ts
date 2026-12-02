@@ -15,11 +15,7 @@ export class DrizzleKnowledgeRetriever implements KnowledgeRetrieverPort {
   ): Promise<RetrievedKnowledgeChunk[]> {
     try {
       const distance = cosineDistance(knowledgeChunks.embedding, embedding);
-      const conditions = [];
-
-      if (options.sourceType) {
-        conditions.push(eq(knowledgeChunks.sourceType, options.sourceType));
-      }
+      const conditions = [eq(knowledgeChunks.sourceType, options.sourceType)];
 
       if (options.minSimilarity !== undefined) {
         const maxDistance = 1 - options.minSimilarity;
@@ -37,7 +33,7 @@ export class DrizzleKnowledgeRetriever implements KnowledgeRetrieverPort {
           distance,
         })
         .from(knowledgeChunks)
-        .where(conditions.length > 0 ? and(...conditions) : undefined)
+        .where(and(...conditions))
         .orderBy(asc(distance))
         .limit(options.limit);
 
