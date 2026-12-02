@@ -82,4 +82,48 @@ describe("Checkout Routes Integration (Dependency Injection)", () => {
       },
     });
   });
+
+  it("rate limits checkout requests per authenticated user", async () => {
+    const completed: CompletedOrderResult = {
+      id: "c0000000-0000-0000-0000-000000000001",
+      status: "pending",
+      total: "200.00",
+      currency: "BRL",
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    };
+    const checkoutCart: CheckoutCart = {
+      execute: vi.fn().mockResolvedValue(completed),
+    };
+    const authPlugin = createAuthPlugin(async ({ headers }) => {
+      const userId = headers.get("x-test-user-id");
+      if (!userId) return null;
+      return { user: { id: userId }, session: { id: `sess-${userId}`, userId } };
+    });
+
+    const app = new Elysia({ normalize: "typebox" })
+      .use(errorHandlerPlugin)
+      .use(
+        createCheckoutRoutes({
+          authPlugin,
+          checkoutCart,
+          rateLimitOptions: { max: 1, duration: 60_000 },
+        }),
+      );
+
+    const req = (userId: string) =>
+      app.handle(
+        new Request("http://localhost/orders", {
+          method: "POST",
+          headers: { "x-test-user-id": userId },
+        }),
+      );
+
+    expect((await req("user-A")).status).toBe(201);
+    expect((await req("user-B")).status).toBe(201);
+
+    const limited = await req("user-A");
+    expect(limited.status).toBe(429);
+    const body = (await limited.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("TOO_MANY_REQUESTS");
+  });
 });

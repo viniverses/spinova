@@ -1,4 +1,10 @@
 import type { AuthPlugin } from "../../../../http/plugins/better-auth.ts";
+import {
+  RATE_LIMIT_PRESETS,
+  userRateLimit,
+  type RateLimitConfig,
+} from "../../../../http/plugins/rate-limit.ts";
+import { TooManyRequestsResponseSchema } from "../../../../http/schemas/error.schemas.ts";
 import { Elysia } from "elysia";
 
 import type { CreateAddress } from "../../application/use-cases/create-address.use-case.ts";
@@ -24,6 +30,7 @@ export interface AddressRoutesDependencies {
   createAddress: CreateAddress;
   updateAddress: UpdateAddress;
   deleteAddress: DeleteAddress;
+  rateLimitOptions?: RateLimitConfig;
 }
 
 export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
@@ -34,6 +41,13 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
   })
     .use(deps.authPlugin)
     .use(addressErrorMapper)
+    .guard({ auth: true })
+    .use(
+      userRateLimit({
+        ...RATE_LIMIT_PRESETS.address,
+        ...deps.rateLimitOptions,
+      }),
+    )
     .get(
       "/",
       async ({ user }) => {
@@ -43,11 +57,11 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
         return { data: address };
       },
       {
-        auth: true,
         response: {
           200: AddressResponseSchema,
           401: UnauthorizedResponseSchema,
           404: NotFoundResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {
@@ -70,13 +84,13 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
         return { data: address };
       },
       {
-        auth: true,
         body: CreateAddressBodySchema,
         response: {
           201: AddressResponseSchema,
           401: UnauthorizedResponseSchema,
           409: ConflictResponseSchema,
           422: ValidationErrorResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {
@@ -98,13 +112,13 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
         return { data: address };
       },
       {
-        auth: true,
         body: UpdateAddressBodySchema,
         response: {
           200: AddressResponseSchema,
           401: UnauthorizedResponseSchema,
           404: NotFoundResponseSchema,
           422: ValidationErrorResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {
@@ -123,12 +137,12 @@ export const createAddressRoutes = (deps: AddressRoutesDependencies) => {
         return new Response(null, { status: 204 });
       },
       {
-        auth: true,
         response: {
           204: AddressDeleteResponseSchema,
           401: UnauthorizedResponseSchema,
           404: NotFoundResponseSchema,
           409: ConflictResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {

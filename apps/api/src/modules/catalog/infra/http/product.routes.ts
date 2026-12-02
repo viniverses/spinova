@@ -1,5 +1,11 @@
 import { Elysia } from "elysia";
 
+import {
+  publicRateLimit,
+  RATE_LIMIT_PRESETS,
+  type PublicRateLimitConfig,
+} from "../../../../http/plugins/rate-limit.ts";
+import { TooManyRequestsResponseSchema } from "../../../../http/schemas/error.schemas.ts";
 import type { FindProductById } from "../../application/use-cases/find-product-by-id.use-case.ts";
 import type { ListProducts } from "../../application/use-cases/list-products.use-case.ts";
 import { productErrorMapper } from "./product.error-mapper.ts";
@@ -17,6 +23,7 @@ import {
 export interface ProductRoutesDependencies {
   listProducts: ListProducts;
   findProductById: FindProductById;
+  rateLimitOptions?: PublicRateLimitConfig;
 }
 
 export const createProductRoutes = (deps: ProductRoutesDependencies) => {
@@ -26,6 +33,12 @@ export const createProductRoutes = (deps: ProductRoutesDependencies) => {
     normalize: "typebox",
   })
     .use(productErrorMapper)
+    .use(
+      publicRateLimit({
+        ...RATE_LIMIT_PRESETS.catalog,
+        ...deps.rateLimitOptions,
+      }),
+    )
     .get(
       "/",
       async ({ query }) => {
@@ -38,6 +51,7 @@ export const createProductRoutes = (deps: ProductRoutesDependencies) => {
           200: ProductListResponseSchema,
           400: BadRequestResponseSchema,
           422: ValidationErrorResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {
@@ -61,6 +75,7 @@ export const createProductRoutes = (deps: ProductRoutesDependencies) => {
           200: ProductDetailResponseSchema,
           404: NotFoundResponseSchema,
           422: ValidationErrorResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {

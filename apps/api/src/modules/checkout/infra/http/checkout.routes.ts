@@ -1,4 +1,10 @@
 import type { AuthPlugin } from "../../../../http/plugins/better-auth.ts";
+import {
+  RATE_LIMIT_PRESETS,
+  userRateLimit,
+  type RateLimitConfig,
+} from "../../../../http/plugins/rate-limit.ts";
+import { TooManyRequestsResponseSchema } from "../../../../http/schemas/error.schemas.ts";
 import { Elysia } from "elysia";
 
 import type { CheckoutCart } from "../../application/use-cases/checkout-cart.use-case.ts";
@@ -15,6 +21,7 @@ import { checkoutErrorMapper } from "./checkout.error-mapper.ts";
 export interface CheckoutRoutesDependencies {
   authPlugin: AuthPlugin;
   checkoutCart: CheckoutCart;
+  rateLimitOptions?: RateLimitConfig;
 }
 
 export const createCheckoutRoutes = (deps: CheckoutRoutesDependencies) => {
@@ -25,6 +32,13 @@ export const createCheckoutRoutes = (deps: CheckoutRoutesDependencies) => {
   })
     .use(deps.authPlugin)
     .use(checkoutErrorMapper)
+    .guard({ auth: true })
+    .use(
+      userRateLimit({
+        ...RATE_LIMIT_PRESETS.checkout,
+        ...deps.rateLimitOptions,
+      }),
+    )
     .post(
       "/",
       async ({ user, set }) => {
@@ -33,12 +47,12 @@ export const createCheckoutRoutes = (deps: CheckoutRoutesDependencies) => {
         return { data: CheckoutPresenter.toCompleted(order) };
       },
       {
-        auth: true,
         response: {
           201: CompletedOrderResponseSchema,
           400: CheckoutBadRequestResponseSchema,
           401: UnauthorizedResponseSchema,
           409: CheckoutConflictResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {

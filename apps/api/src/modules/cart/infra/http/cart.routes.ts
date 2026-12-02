@@ -1,4 +1,10 @@
 import type { AuthPlugin } from "../../../../http/plugins/better-auth.ts";
+import {
+  RATE_LIMIT_PRESETS,
+  userRateLimit,
+  type RateLimitConfig,
+} from "../../../../http/plugins/rate-limit.ts";
+import { TooManyRequestsResponseSchema } from "../../../../http/schemas/error.schemas.ts";
 import { Elysia } from "elysia";
 
 import type { AddToCart } from "../../application/use-cases/add-to-cart.use-case.ts";
@@ -22,6 +28,7 @@ export interface CartRoutesDependencies {
   getCart: GetCart;
   addToCart: AddToCart;
   updateCartQuantity: UpdateCartQuantity;
+  rateLimitOptions?: RateLimitConfig;
 }
 
 export const createCartRoutes = (deps: CartRoutesDependencies) => {
@@ -32,6 +39,13 @@ export const createCartRoutes = (deps: CartRoutesDependencies) => {
   })
     .use(deps.authPlugin)
     .use(cartErrorMapper)
+    .guard({ auth: true })
+    .use(
+      userRateLimit({
+        ...RATE_LIMIT_PRESETS.cart,
+        ...deps.rateLimitOptions,
+      }),
+    )
     .get(
       "/",
       async ({ user }) => {
@@ -39,10 +53,10 @@ export const createCartRoutes = (deps: CartRoutesDependencies) => {
         return { data: CartPresenter.toResponse(cart) };
       },
       {
-        auth: true,
         response: {
           200: CartResponseSchema,
           401: UnauthorizedResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {
@@ -64,7 +78,6 @@ export const createCartRoutes = (deps: CartRoutesDependencies) => {
         return { data: CartPresenter.toResponse(cart) };
       },
       {
-        auth: true,
         params: CartItemParamsSchema,
         response: {
           200: CartResponseSchema,
@@ -72,6 +85,7 @@ export const createCartRoutes = (deps: CartRoutesDependencies) => {
           404: NotFoundResponseSchema,
           409: ConflictResponseSchema,
           422: ValidationErrorResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {
@@ -94,7 +108,6 @@ export const createCartRoutes = (deps: CartRoutesDependencies) => {
         return { data: CartPresenter.toResponse(cart) };
       },
       {
-        auth: true,
         params: CartItemParamsSchema,
         body: UpdateCartItemBodySchema,
         response: {
@@ -103,6 +116,7 @@ export const createCartRoutes = (deps: CartRoutesDependencies) => {
           404: NotFoundResponseSchema,
           409: ConflictResponseSchema,
           422: ValidationErrorResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {

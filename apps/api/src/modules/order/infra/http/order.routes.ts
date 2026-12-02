@@ -1,4 +1,10 @@
 import type { AuthPlugin } from "../../../../http/plugins/better-auth.ts";
+import {
+  RATE_LIMIT_PRESETS,
+  userRateLimit,
+  type RateLimitConfig,
+} from "../../../../http/plugins/rate-limit.ts";
+import { TooManyRequestsResponseSchema } from "../../../../http/schemas/error.schemas.ts";
 import { Elysia } from "elysia";
 
 import type { FindOrderById } from "../../application/use-cases/find-order-by-id.use-case.ts";
@@ -20,6 +26,7 @@ export interface OrderRoutesDependencies {
   authPlugin: AuthPlugin;
   listOrders: ListOrders;
   findOrderById: FindOrderById;
+  rateLimitOptions?: RateLimitConfig;
 }
 
 export const createOrderRoutes = (deps: OrderRoutesDependencies) => {
@@ -30,6 +37,13 @@ export const createOrderRoutes = (deps: OrderRoutesDependencies) => {
   })
     .use(deps.authPlugin)
     .use(orderErrorMapper)
+    .guard({ auth: true })
+    .use(
+      userRateLimit({
+        ...RATE_LIMIT_PRESETS.orders,
+        ...deps.rateLimitOptions,
+      }),
+    )
     .get(
       "/",
       async ({ user, query }) => {
@@ -44,12 +58,12 @@ export const createOrderRoutes = (deps: OrderRoutesDependencies) => {
         };
       },
       {
-        auth: true,
         query: OrderListQuerySchema,
         response: {
           200: OrderListResponseSchema,
           401: UnauthorizedResponseSchema,
           422: ValidationErrorResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {
@@ -70,13 +84,13 @@ export const createOrderRoutes = (deps: OrderRoutesDependencies) => {
         return { data: OrderPresenter.toDetail(order) };
       },
       {
-        auth: true,
         params: OrderParamsSchema,
         response: {
           200: OrderDetailResponseSchema,
           401: UnauthorizedResponseSchema,
           404: NotFoundResponseSchema,
           422: ValidationErrorResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {

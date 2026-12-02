@@ -1,7 +1,11 @@
 import { Elysia } from "elysia";
-import { rateLimit, type Options as RateLimitOptions } from "elysia-rate-limit";
 
 import type { AuthPlugin } from "../../../../http/plugins/better-auth.ts";
+import {
+  RATE_LIMIT_PRESETS,
+  userRateLimit,
+  type RateLimitConfig,
+} from "../../../../http/plugins/rate-limit.ts";
 import { createSseResponse } from "../../../../http/sse.ts";
 import type { StreamChatMessage } from "../../application/use-cases/stream-chat-message.use-case.ts";
 import {
@@ -15,12 +19,10 @@ import {
 export interface ChatRoutesDependencies {
   authPlugin: AuthPlugin;
   streamChatMessage: StreamChatMessage;
-  rateLimitOptions?: Partial<RateLimitOptions>;
+  rateLimitOptions?: RateLimitConfig;
   maxConcurrentPerUser?: number;
 }
 
-const DEFAULT_RATE_LIMIT_MAX = 15;
-const DEFAULT_RATE_LIMIT_DURATION_MS = 60_000;
 const DEFAULT_MAX_CONCURRENT_PER_USER = 2;
 
 export const createChatRoutes = (deps: ChatRoutesDependencies) => {
@@ -28,40 +30,19 @@ export const createChatRoutes = (deps: ChatRoutesDependencies) => {
     deps.maxConcurrentPerUser ?? DEFAULT_MAX_CONCURRENT_PER_USER;
   const activeStreamsByUser = new Map<string, number>();
 
-  const rateLimitPlugin = rateLimit({
-    scoping: "scoped",
-    duration: DEFAULT_RATE_LIMIT_DURATION_MS,
-    max: DEFAULT_RATE_LIMIT_MAX,
-    generator: (request, _server, derived: { user?: { id?: string } }) => {
-      if (derived.user?.id) return `user:${derived.user.id}`;
-      return (
-        request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-        "anonymous"
-      );
-    },
-    errorResponse: new Response(
-      JSON.stringify({
-        error: {
-          code: "TOO_MANY_REQUESTS",
-          message:
-            "Muitas mensagens em sequência. Aguarde alguns instantes e tente novamente.",
-        },
-      }),
-      {
-        status: 429,
-        headers: { "Content-Type": "application/json" },
-      },
-    ),
-    ...deps.rateLimitOptions,
-  });
-
   return new Elysia({
     prefix: "/chat",
     name: "chat-routes",
     normalize: "typebox",
   })
     .use(deps.authPlugin)
-    .use(rateLimitPlugin as unknown as Elysia)
+    .guard({ auth: true })
+    .use(
+      userRateLimit({
+        ...RATE_LIMIT_PRESETS.chat,
+        ...deps.rateLimitOptions,
+      }),
+    )
     .post(
       "/messages",
       ({ user, body, request, status, set }) => {
@@ -107,7 +88,6 @@ export const createChatRoutes = (deps: ChatRoutesDependencies) => {
         );
       },
       {
-        auth: true,
         body: ChatMessageRequestSchema,
         response: {
           401: UnauthorizedResponseSchema,

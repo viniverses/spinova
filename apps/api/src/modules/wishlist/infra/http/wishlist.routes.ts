@@ -1,4 +1,10 @@
 import type { AuthPlugin } from "../../../../http/plugins/better-auth.ts";
+import {
+  RATE_LIMIT_PRESETS,
+  userRateLimit,
+  type RateLimitConfig,
+} from "../../../../http/plugins/rate-limit.ts";
+import { TooManyRequestsResponseSchema } from "../../../../http/schemas/error.schemas.ts";
 import { Elysia } from "elysia";
 
 import type { AddToWishlist } from "../../application/use-cases/add-to-wishlist.use-case.ts";
@@ -22,6 +28,7 @@ export interface WishlistRoutesDependencies {
   getWishlist: GetWishlist;
   addToWishlist: AddToWishlist;
   removeFromWishlist: RemoveFromWishlist;
+  rateLimitOptions?: RateLimitConfig;
 }
 
 export const createWishlistRoutes = (deps: WishlistRoutesDependencies) => {
@@ -32,6 +39,13 @@ export const createWishlistRoutes = (deps: WishlistRoutesDependencies) => {
   })
     .use(deps.authPlugin)
     .use(wishlistErrorMapper)
+    .guard({ auth: true })
+    .use(
+      userRateLimit({
+        ...RATE_LIMIT_PRESETS.wishlist,
+        ...deps.rateLimitOptions,
+      }),
+    )
     .get(
       "/",
       async ({ user }) => {
@@ -39,10 +53,10 @@ export const createWishlistRoutes = (deps: WishlistRoutesDependencies) => {
         return { data: items };
       },
       {
-        auth: true,
         response: {
           200: WishlistListResponseSchema,
           401: UnauthorizedResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {
@@ -65,7 +79,6 @@ export const createWishlistRoutes = (deps: WishlistRoutesDependencies) => {
         return { data: entry };
       },
       {
-        auth: true,
         params: WishlistParamsSchema,
         response: {
           201: WishlistAddResponseSchema,
@@ -73,6 +86,7 @@ export const createWishlistRoutes = (deps: WishlistRoutesDependencies) => {
           404: NotFoundResponseSchema,
           409: ConflictResponseSchema,
           422: ValidationErrorResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {
@@ -93,13 +107,13 @@ export const createWishlistRoutes = (deps: WishlistRoutesDependencies) => {
         return new Response(null, { status: 204 });
       },
       {
-        auth: true,
         params: WishlistParamsSchema,
         response: {
           204: WishlistRemoveResponseSchema,
           401: UnauthorizedResponseSchema,
           404: NotFoundResponseSchema,
           422: ValidationErrorResponseSchema,
+          429: TooManyRequestsResponseSchema,
           500: InternalServerErrorResponseSchema,
         },
         detail: {

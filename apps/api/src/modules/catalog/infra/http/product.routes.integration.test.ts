@@ -156,4 +156,29 @@ describe("Product Routes Integration (Dependency Injection)", () => {
     expect(json.error.code).toBe("VALIDATION_ERROR");
     expect(deps.findProductById.execute).not.toHaveBeenCalled();
   });
+
+  it("returns 429 when exceeding the public rate limit", async () => {
+    const deps = createProductUseCaseMocks({
+      listProducts: {
+        execute: vi.fn().mockResolvedValue({
+          items: [],
+          pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 },
+        }),
+      },
+      rateLimitOptions: { max: 1, duration: 60_000 },
+    });
+
+    const app = new Elysia({ normalize: "typebox" })
+      .use(errorHandlerPlugin)
+      .use(createProductRoutes(deps));
+
+    expect(
+      (await app.handle(new Request("http://localhost/products"))).status,
+    ).toBe(200);
+
+    const limited = await app.handle(new Request("http://localhost/products"));
+    expect(limited.status).toBe(429);
+    const body = (await limited.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("TOO_MANY_REQUESTS");
+  });
 });
