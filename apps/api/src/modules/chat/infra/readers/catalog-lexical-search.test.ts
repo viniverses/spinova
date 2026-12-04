@@ -114,6 +114,20 @@ describe("extractLexicalSearchTerms", () => {
       terms: [],
       genreTerms: [],
     });
+    expect(extractLexicalSearchTerms("qual o vinil mais caro da loja?")).toEqual(
+      {
+        phrase: "",
+        terms: [],
+        genreTerms: [],
+      },
+    );
+    expect(
+      extractLexicalSearchTerms("qual o vinil mais barato da loja?"),
+    ).toEqual({
+      phrase: "",
+      terms: [],
+      genreTerms: [],
+    });
   });
 });
 

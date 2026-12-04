@@ -6,7 +6,11 @@ import {
 
 import type { EmbeddingPort, LlmChatPort } from "../../application/chat.ports.ts";
 import { ChatServiceUnavailableError } from "../../domain/chat.errors.ts";
-import type { LlmMessage } from "../../domain/chat.types.ts";
+import type {
+  ChatLlmStreamChunk,
+  ChatLlmTurnOptions,
+  LlmMessage,
+} from "../../domain/chat.types.ts";
 
 export type SpinovaAiProvider = AiChatProvider & AiEmbeddingProvider;
 
@@ -29,12 +33,17 @@ export class SpinovaAiAdapter implements LlmChatPort, EmbeddingPort {
     }
   }
 
-  async *streamChat(
+  async *streamChatTurn(
     messages: LlmMessage[],
+    options?: ChatLlmTurnOptions,
     signal?: AbortSignal,
-  ): AsyncGenerator<string, void, unknown> {
+  ): AsyncGenerator<ChatLlmStreamChunk, void, unknown> {
     try {
-      for await (const chunk of this.provider.streamChat(messages, signal)) {
+      for await (const chunk of this.provider.streamChatTurn(
+        messages,
+        options,
+        signal,
+      )) {
         yield chunk;
       }
     } catch (error) {

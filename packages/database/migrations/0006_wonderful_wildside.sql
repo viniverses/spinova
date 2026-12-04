@@ -1,0 +1,2 @@
+CREATE INDEX "products_price_idx" ON "products" USING btree ("price");--> statement-breakpoint
+CREATE INDEX "knowledge_chunks_fts_idx" ON "knowledge_chunks" USING gin ((setweight(to_tsvector('portuguese', coalesce("title", '')), 'A') || setweight(to_tsvector('portuguese', coalesce("content", '')), 'B')));

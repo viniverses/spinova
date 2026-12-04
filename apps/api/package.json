@@ -10,6 +10,7 @@
     "start": "node dist/main.js",
     "check-types": "tsc --noEmit",
     "rag:index": "pnpm env:load tsx src/modules/chat/infra/scripts/index-knowledge.ts",
+    "rag:eval": "pnpm env:load tsx src/modules/chat/infra/scripts/eval-rag.ts",
     "test": "pnpm env:load vitest run",
     "test:watch": "pnpm env:load vitest"
   },

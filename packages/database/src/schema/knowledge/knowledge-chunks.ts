@@ -45,6 +45,10 @@ export const knowledgeChunks = pgTable(
     index("knowledge_chunks_product_embedding_idx")
       .using("hnsw", table.embedding.op("vector_cosine_ops"))
       .where(sql`${table.sourceType} = 'product'`),
+    index("knowledge_chunks_fts_idx").using(
+      "gin",
+      sql`(setweight(to_tsvector('portuguese', coalesce(${table.title}, '')), 'A') || setweight(to_tsvector('portuguese', coalesce(${table.content}, '')), 'B'))`,
+    ),
     index("knowledge_chunks_source_idx").on(table.sourceType, table.sourceId),
     check(
       "knowledge_chunks_source_type_check",

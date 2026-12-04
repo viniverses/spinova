@@ -40,7 +40,7 @@ export interface CatalogStructuredFilter {
   inStockOnly?: boolean;
   maxPrice?: number;
   minPrice?: number;
-  sortBy?: "price_asc" | "price_desc" | "release_desc" | "newest";
+  sortBy?: "relevance" | "price_asc" | "price_desc" | "release_desc" | "newest";
 }
 
 export interface ChatRecommendedProduct {
@@ -51,9 +51,11 @@ export interface ChatRecommendedProduct {
   compareAtPrice: string | null;
   edition: "standard" | "deluxe" | "colored";
   format: "vinyl" | "cd" | "cassette";
+  stockQuantity: number;
   inStock: boolean;
   isImported: boolean;
   genre: string | null;
+  releaseDate: string | null;
   description?: string | null;
   image: { url: string; altText: string | null } | null;
 }
@@ -126,7 +128,40 @@ export type ChatStreamEvent =
   | { type: "done" }
   | { type: "error"; code: string; message: string };
 
-export interface LlmMessage {
-  role: "system" | "user" | "assistant";
-  content: string;
+export interface ChatToolDefinition {
+  type: "function";
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
+
+export interface ChatToolCall {
+  id?: string;
+  function: {
+    name: string;
+    arguments: Record<string, unknown>;
+  };
+}
+
+export type LlmMessage =
+  | { role: "system"; content: string }
+  | { role: "user"; content: string }
+  | { role: "assistant"; content: string; tool_calls?: ChatToolCall[] }
+  | {
+      role: "tool";
+      content: string;
+      tool_name: string;
+      tool_call_id?: string;
+    };
+
+export type ChatLlmStreamChunk =
+  | { type: "delta"; content: string }
+  | { type: "tool_calls"; toolCalls: ChatToolCall[] };
+
+export interface ChatLlmTurnOptions {
+  tools?: ChatToolDefinition[];
+  temperature?: number;
+  numPredict?: number;
 }

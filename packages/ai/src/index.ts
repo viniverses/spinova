@@ -6,12 +6,15 @@ export {
   AiProviderError,
   OllamaClient,
   type AiChatProvider,
+  type AiChatStreamChunk,
+  type AiChatTurnOptions,
   type AiEmbeddingProvider,
   type AiMessage,
   type AiProviderErrorCode,
   type AiProviderErrorOptions,
-  type AiStructuredProvider,
-  type GenerateJsonOptions,
+  type AiToolCall,
+  type AiToolDefinition,
+  type AiToolFunctionDefinition,
   type OllamaClientConfig,
 } from "./ollama-client.ts";
 

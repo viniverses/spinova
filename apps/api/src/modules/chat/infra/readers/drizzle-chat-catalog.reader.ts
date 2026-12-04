@@ -41,31 +41,37 @@ import type {
   FindRecommendationsInput,
   HybridCatalogSearchInput,
 } from "../../application/chat.ports.ts";
-import type {
-  CatalogStructuredFilter,
-  ChatRecommendedProduct,
-} from "../../domain/chat.types.ts";
 import {
+  MIN_MATCH_SCORE,
   escapeLikePattern,
   escapeRegexPattern,
   extractLexicalSearchTerms,
   filterScoredCatalogMatches,
   isShortAlphanumericTerm,
-} from "./catalog-lexical-search.ts";
+  type LexicalSearchTerms,
+} from "../../domain/catalog-lexical-search.ts";
+import type {
+  CatalogStructuredFilter,
+  ChatRecommendedProduct,
+} from "../../domain/chat.types.ts";
 
 const RRF_K = 60;
 const HYBRID_CANDIDATE_POOL = 20;
 const DEFAULT_MIN_VECTOR_SIMILARITY = 0.55;
-const MIN_HYBRID_LEXICAL_SCORE = 1.2;
 
-const buildFilterConditions = (
+const inStockRank = sql`CASE WHEN ${products.stockQuantity} > 0 THEN 1 ELSE 0 END`;
+
+export const buildFilterConditions = (
   filter: CatalogStructuredFilter | null | undefined,
   excludeProductIds: string[],
   defaultInStockOnly: boolean,
 ): SQL[] => {
   const conditions: SQL[] = [];
 
-  if (filter?.inStockOnly === true || (defaultInStockOnly && filter?.inStockOnly !== false)) {
+  if (
+    filter?.inStockOnly === true ||
+    (defaultInStockOnly && filter?.inStockOnly !== false)
+  ) {
     conditions.push(gt(products.stockQuantity, 0));
   }
 
@@ -105,6 +111,39 @@ const buildFilterConditions = (
   return conditions;
 };
 
+export const buildFilterOrderClauses = (
+  sortBy: CatalogStructuredFilter["sortBy"],
+): SQL[] => {
+  switch (sortBy) {
+    case "price_asc":
+      return [
+        asc(products.price),
+        desc(inStockRank),
+        desc(products.stockQuantity),
+        desc(products.createdAt),
+      ];
+    case "price_desc":
+      return [
+        desc(products.price),
+        desc(inStockRank),
+        desc(products.stockQuantity),
+        desc(products.createdAt),
+      ];
+    case "release_desc":
+      return [
+        sql`${albums.releaseDate} DESC NULLS LAST`,
+        desc(inStockRank),
+        desc(products.createdAt),
+      ];
+    default:
+      return [
+        desc(inStockRank),
+        desc(products.createdAt),
+        desc(products.stockQuantity),
+      ];
+  }
+};
+
 const buildExactTermCondition = (
   column: typeof albums.title | typeof artists.name,
   term: string,
@@ -126,6 +165,91 @@ const maxWordSimilarity = (
     return expressions[0]!;
   }
   return sql`GREATEST(${sql.join(expressions, sql`, `)})`;
+};
+
+export interface LexicalCatalogQueryParts {
+  matchedAlbumIds: SQL;
+  matchScore: SQL<number>;
+}
+
+export const buildLexicalCatalogQuery = (
+  lexical: LexicalSearchTerms,
+): LexicalCatalogQueryParts => {
+  const { phrase, terms, genreTerms } = lexical;
+  const albumConditions: SQL[] = [];
+  const artistConditions: SQL[] = [];
+
+  for (const term of terms) {
+    albumConditions.push(buildExactTermCondition(albums.title, term));
+    artistConditions.push(buildExactTermCondition(artists.name, term));
+
+    if (term.length >= 4) {
+      albumConditions.push(sql`${albums.title} %> ${term}`);
+      artistConditions.push(sql`${artists.name} %> ${term}`);
+    }
+  }
+
+  const genreCondition =
+    genreTerms.length > 0
+      ? inArray(sql`lower(${albums.genre})`, genreTerms)
+      : null;
+
+  if (genreCondition) {
+    albumConditions.push(genreCondition);
+  }
+
+  const ftsDocument = sql`to_tsvector('portuguese', coalesce(${albums.title}, '') || ' ' || coalesce(${artists.name}, '') || ' ' || coalesce(${albums.genre}, '') || ' ' || coalesce(${albums.description}, ''))`;
+  const ftsQuery = sql`websearch_to_tsquery('portuguese', ${phrase})`;
+  const ftsMatch = sql`(${ftsDocument} @@ ${ftsQuery})`;
+  const ftsScore = sql<number>`CASE WHEN ${ftsMatch} THEN 1.3 + (ts_rank_cd(${ftsDocument}, ${ftsQuery}) * 3.0) ELSE 0 END`;
+
+  const unionBranches: SQL[] = [
+    sql`SELECT ${albums.id} FROM ${albums} WHERE ${or(...albumConditions)}`,
+    sql`SELECT ${albums.id} FROM ${albums} INNER JOIN ${artists} ON ${albums.artistId} = ${artists.id} WHERE ${or(...artistConditions)}`,
+    sql`SELECT ${albums.id} FROM ${albums} INNER JOIN ${artists} ON ${albums.artistId} = ${artists.id} WHERE ${ftsMatch}`,
+  ];
+
+  if (genreTerms.length > 0) {
+    unionBranches.push(
+      sql`SELECT ${albums.id} FROM ${albums} INNER JOIN ${products} ON ${products.albumId} = ${albums.id} INNER JOIN ${productTags} ON ${productTags.productId} = ${products.id} WHERE ${inArray(sql`lower(${productTags.tag})`, genreTerms)}`,
+      sql`SELECT ${albums.id} FROM ${albums} INNER JOIN ${products} ON ${products.albumId} = ${albums.id} INNER JOIN ${productCategories} ON ${productCategories.productId} = ${products.id} INNER JOIN ${categories} ON ${categories.id} = ${productCategories.categoryId} WHERE ${inArray(sql`lower(${categories.name})`, genreTerms)}`,
+    );
+  }
+
+  const matchedAlbumIds = sql`(${sql.join(unionBranches, sql` UNION `)})`;
+
+  const titlePhraseMatch = buildExactTermCondition(albums.title, phrase);
+  const artistPhraseMatch = buildExactTermCondition(artists.name, phrase);
+  const titleSimilarity = maxWordSimilarity(terms, albums.title);
+  const artistSimilarity = maxWordSimilarity(terms, artists.name);
+  const genreBonus = genreCondition
+    ? sql`(CASE WHEN ${genreCondition} THEN 1.5 ELSE 0 END)`
+    : sql`0`;
+  const tagCategoryBonus =
+    genreTerms.length > 0
+      ? sql`(CASE WHEN EXISTS (
+          SELECT 1 FROM ${productTags}
+          WHERE ${productTags.productId} = ${products.id}
+            AND ${inArray(sql`lower(${productTags.tag})`, genreTerms)}
+        ) OR EXISTS (
+          SELECT 1 FROM ${productCategories}
+          INNER JOIN ${categories} ON ${categories.id} = ${productCategories.categoryId}
+          WHERE ${productCategories.productId} = ${products.id}
+            AND ${inArray(sql`lower(${categories.name})`, genreTerms)}
+        ) THEN 1.5 ELSE 0 END)`
+      : sql`0`;
+
+  const matchScore = sql<number>`(
+    (CASE WHEN ${titlePhraseMatch} THEN 4.0 ELSE 0 END)
+    + (${titleSimilarity} * 2.5)
+    + (CASE WHEN ${artistPhraseMatch} THEN 3.0 ELSE 0 END)
+    + (${artistSimilarity} * 2.0)
+    + ${ftsScore}
+    + ${genreBonus}
+    + ${tagCategoryBonus}
+  )`;
+
+  return { matchedAlbumIds, matchScore };
 };
 
 const baseCatalogSelection = {
@@ -178,109 +302,42 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
   async findByTextMatch(
     query: string,
     limit: number,
+    filter?: CatalogStructuredFilter | null,
   ): Promise<ChatRecommendedProduct[]> {
-    const { phrase, terms, genreTerms } = extractLexicalSearchTerms(query);
-    if (terms.length === 0 || limit <= 0) return [];
+    const lexical = extractLexicalSearchTerms(query);
+    if (lexical.terms.length === 0 || limit <= 0) return [];
 
     try {
-      const albumConditions: SQL[] = [];
-      const artistConditions: SQL[] = [];
+      const { matchedAlbumIds, matchScore } = buildLexicalCatalogQuery(lexical);
 
-      for (const term of terms) {
-        albumConditions.push(buildExactTermCondition(albums.title, term));
-        artistConditions.push(buildExactTermCondition(artists.name, term));
+      const hasExplicitSort =
+        filter?.sortBy === "price_asc" ||
+        filter?.sortBy === "price_desc" ||
+        filter?.sortBy === "release_desc";
 
-        if (term.length >= 4) {
-          albumConditions.push(sql`${albums.title} %> ${term}`);
-          artistConditions.push(sql`${artists.name} %> ${term}`);
-        }
-      }
+      const whereConditions: SQL[] = [
+        sql`${albums.id} IN ${matchedAlbumIds}`,
+        ...buildFilterConditions(filter, [], false),
+        ...(hasExplicitSort ? [sql`${matchScore} >= ${MIN_MATCH_SCORE}`] : []),
+      ];
 
-      const genreCondition =
-        genreTerms.length > 0
-          ? inArray(sql`lower(${albums.genre})`, genreTerms)
-          : null;
-
-      if (genreCondition) {
-        albumConditions.push(genreCondition);
-      }
-
-      const matchedAlbumIds =
-        genreTerms.length > 0
-          ? sql`(
-              SELECT ${albums.id}
-              FROM ${albums}
-              WHERE ${or(...albumConditions)}
-              UNION
-              SELECT ${albums.id}
-              FROM ${albums}
-              INNER JOIN ${artists} ON ${albums.artistId} = ${artists.id}
-              WHERE ${or(...artistConditions)}
-              UNION
-              SELECT ${albums.id}
-              FROM ${albums}
-              INNER JOIN ${products} ON ${products.albumId} = ${albums.id}
-              INNER JOIN ${productTags} ON ${productTags.productId} = ${products.id}
-              WHERE ${inArray(sql`lower(${productTags.tag})`, genreTerms)}
-              UNION
-              SELECT ${albums.id}
-              FROM ${albums}
-              INNER JOIN ${products} ON ${products.albumId} = ${albums.id}
-              INNER JOIN ${productCategories} ON ${productCategories.productId} = ${products.id}
-              INNER JOIN ${categories} ON ${categories.id} = ${productCategories.categoryId}
-              WHERE ${inArray(sql`lower(${categories.name})`, genreTerms)}
-            )`
-          : sql`(
-              SELECT ${albums.id}
-              FROM ${albums}
-              WHERE ${or(...albumConditions)}
-              UNION
-              SELECT ${albums.id}
-              FROM ${albums}
-              INNER JOIN ${artists} ON ${albums.artistId} = ${artists.id}
-              WHERE ${or(...artistConditions)}
-            )`;
-
-      const titlePhraseMatch = buildExactTermCondition(albums.title, phrase);
-      const artistPhraseMatch = buildExactTermCondition(artists.name, phrase);
-      const titleSimilarity = maxWordSimilarity(terms, albums.title);
-      const artistSimilarity = maxWordSimilarity(terms, artists.name);
-      const genreBonus = genreCondition
-        ? sql`(CASE WHEN ${genreCondition} THEN 1.5 ELSE 0 END)`
-        : sql`0`;
-      const tagCategoryBonus =
-        genreTerms.length > 0
-          ? sql`(CASE WHEN EXISTS (
-              SELECT 1 FROM ${productTags}
-              WHERE ${productTags.productId} = ${products.id}
-                AND ${inArray(sql`lower(${productTags.tag})`, genreTerms)}
-            ) OR EXISTS (
-              SELECT 1 FROM ${productCategories}
-              INNER JOIN ${categories} ON ${categories.id} = ${productCategories.categoryId}
-              WHERE ${productCategories.productId} = ${products.id}
-                AND ${inArray(sql`lower(${categories.name})`, genreTerms)}
-            ) THEN 1.5 ELSE 0 END)`
-          : sql`0`;
-
-      const matchScore = sql<number>`(
-        (CASE WHEN ${titlePhraseMatch} THEN 4.0 ELSE 0 END)
-        + (${titleSimilarity} * 2.5)
-        + (CASE WHEN ${artistPhraseMatch} THEN 3.0 ELSE 0 END)
-        + (${artistSimilarity} * 2.0)
-        + ${genreBonus}
-        + ${tagCategoryBonus}
-      )`;
-      const inStockRank = sql`CASE WHEN ${products.stockQuantity} > 0 THEN 1 ELSE 0 END`;
+      const orderClauses = hasExplicitSort
+        ? buildFilterOrderClauses(filter?.sortBy)
+        : [
+            desc(matchScore),
+            desc(inStockRank),
+            desc(products.stockQuantity),
+            desc(products.createdAt),
+          ];
 
       const rows = await selectCatalogProductsWith({ matchScore })
-        .where(sql`${albums.id} IN ${matchedAlbumIds}`)
-        .orderBy(
-          desc(matchScore),
-          desc(inStockRank),
-          desc(products.stockQuantity),
-          desc(products.createdAt),
-        )
+        .where(and(...whereConditions))
+        .orderBy(...orderClauses)
         .limit(limit);
+
+      if (hasExplicitSort) {
+        return rows.map(mapRow);
+      }
 
       const scoredRows = rows.map((row) => ({
         ...row,
@@ -300,22 +357,14 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
 
     try {
       const { filter, excludeProductIds = [] } = input;
-      const conditions = buildFilterConditions(filter, excludeProductIds, true);
+      const conditions = buildFilterConditions(filter, excludeProductIds, false);
+      const orderClauses = buildFilterOrderClauses(filter.sortBy);
 
-      const orderClauses =
-        filter.sortBy === "price_asc"
-          ? [asc(products.price), desc(products.stockQuantity)]
-          : filter.sortBy === "price_desc"
-            ? [desc(products.price), desc(products.stockQuantity)]
-            : filter.sortBy === "release_desc"
-              ? [
-                  sql`${albums.releaseDate} DESC NULLS LAST`,
-                  desc(products.createdAt),
-                ]
-              : [desc(products.createdAt), desc(products.stockQuantity)];
+      const baseQuery = selectCatalogProducts();
+      const filteredQuery =
+        conditions.length > 0 ? baseQuery.where(and(...conditions)) : baseQuery;
 
-      const rows = await selectCatalogProducts()
-        .where(conditions.length > 0 ? and(...conditions) : undefined)
+      const rows = await filteredQuery
         .orderBy(...orderClauses)
         .limit(input.limit);
 
@@ -339,9 +388,9 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
       limit,
     } = input;
 
-    const { phrase, terms, genreTerms } = extractLexicalSearchTerms(query);
+    const lexical = extractLexicalSearchTerms(query);
     const hasEmbedding = queryEmbedding.length > 0;
-    const hasLexical = terms.length > 0;
+    const hasLexical = lexical.terms.length > 0;
 
     if (!hasLexical && !hasEmbedding) {
       return filter
@@ -353,7 +402,7 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
       const filterConditions = buildFilterConditions(
         filter,
         excludeProductIds,
-        Boolean(filter),
+        false,
       );
       const filterWhere =
         filterConditions.length > 0 ? and(...filterConditions) : undefined;
@@ -399,90 +448,14 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
 
         hasLexical
           ? (async () => {
-              const albumConditions: SQL[] = [];
-              const artistConditions: SQL[] = [];
-
-              for (const term of terms) {
-                albumConditions.push(buildExactTermCondition(albums.title, term));
-                artistConditions.push(buildExactTermCondition(artists.name, term));
-
-                if (term.length >= 4) {
-                  albumConditions.push(sql`${albums.title} %> ${term}`);
-                  artistConditions.push(sql`${artists.name} %> ${term}`);
-                }
-              }
-
-              const genreCondition =
-                genreTerms.length > 0
-                  ? inArray(sql`lower(${albums.genre})`, genreTerms)
-                  : null;
-              if (genreCondition) {
-                albumConditions.push(genreCondition);
-              }
-
-              const ftsDocument = sql`to_tsvector('portuguese', coalesce(${albums.title}, '') || ' ' || coalesce(${artists.name}, '') || ' ' || coalesce(${albums.genre}, '') || ' ' || coalesce(${albums.description}, ''))`;
-              const ftsQuery = sql`websearch_to_tsquery('portuguese', ${phrase})`;
-              const ftsMatch = sql`(${ftsDocument} @@ ${ftsQuery})`;
-              const ftsScore = sql<number>`CASE WHEN ${ftsMatch} THEN ts_rank_cd(${ftsDocument}, ${ftsQuery}) * 3.0 ELSE 0 END`;
-
-              const matchedAlbumIds =
-                genreTerms.length > 0
-                  ? sql`(
-                      SELECT ${albums.id} FROM ${albums} WHERE ${or(...albumConditions)}
-                      UNION
-                      SELECT ${albums.id} FROM ${albums}
-                      INNER JOIN ${artists} ON ${albums.artistId} = ${artists.id}
-                      WHERE ${or(...artistConditions)}
-                      UNION
-                      SELECT ${albums.id} FROM ${albums}
-                      INNER JOIN ${artists} ON ${albums.artistId} = ${artists.id}
-                      WHERE ${ftsMatch}
-                      UNION
-                      SELECT ${albums.id} FROM ${albums}
-                      INNER JOIN ${products} ON ${products.albumId} = ${albums.id}
-                      INNER JOIN ${productTags} ON ${productTags.productId} = ${products.id}
-                      WHERE ${inArray(sql`lower(${productTags.tag})`, genreTerms)}
-                      UNION
-                      SELECT ${albums.id} FROM ${albums}
-                      INNER JOIN ${products} ON ${products.albumId} = ${albums.id}
-                      INNER JOIN ${productCategories} ON ${productCategories.productId} = ${products.id}
-                      INNER JOIN ${categories} ON ${categories.id} = ${productCategories.categoryId}
-                      WHERE ${inArray(sql`lower(${categories.name})`, genreTerms)}
-                    )`
-                  : sql`(
-                      SELECT ${albums.id} FROM ${albums} WHERE ${or(...albumConditions)}
-                      UNION
-                      SELECT ${albums.id} FROM ${albums}
-                      INNER JOIN ${artists} ON ${albums.artistId} = ${artists.id}
-                      WHERE ${or(...artistConditions)}
-                      UNION
-                      SELECT ${albums.id} FROM ${albums}
-                      INNER JOIN ${artists} ON ${albums.artistId} = ${artists.id}
-                      WHERE ${ftsMatch}
-                    )`;
-
-              const titlePhraseMatch = buildExactTermCondition(albums.title, phrase);
-              const artistPhraseMatch = buildExactTermCondition(artists.name, phrase);
-              const titleSimilarity = maxWordSimilarity(terms, albums.title);
-              const artistSimilarity = maxWordSimilarity(terms, artists.name);
-              const genreBonus = genreCondition
-                ? sql`(CASE WHEN ${genreCondition} THEN 1.5 ELSE 0 END)`
-                : sql`0`;
-
-              const lexicalScore = sql<number>`(
-                (CASE WHEN ${titlePhraseMatch} THEN 4.0 ELSE 0 END)
-                + (${titleSimilarity} * 2.5)
-                + (CASE WHEN ${artistPhraseMatch} THEN 3.0 ELSE 0 END)
-                + (${artistSimilarity} * 2.0)
-                + ${ftsScore}
-                + ${genreBonus}
-              )`;
+              const { matchedAlbumIds, matchScore } =
+                buildLexicalCatalogQuery(lexical);
 
               const albumMatchCondition = sql`${albums.id} IN ${matchedAlbumIds}`;
               const rows = await db
                 .select({
                   id: products.id,
-                  lexicalScore,
+                  lexicalScore: matchScore,
                 })
                 .from(products)
                 .innerJoin(albums, eq(products.albumId, albums.id))
@@ -492,7 +465,7 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
                     ? and(filterWhere, albumMatchCondition)
                     : albumMatchCondition,
                 )
-                .orderBy(desc(lexicalScore), desc(products.stockQuantity))
+                .orderBy(desc(matchScore), desc(products.stockQuantity))
                 .limit(HYBRID_CANDIDATE_POOL);
 
               return rows
@@ -500,7 +473,7 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
                   id: row.id,
                   score: Number(row.lexicalScore),
                 }))
-                .filter((row) => row.score >= MIN_HYBRID_LEXICAL_SCORE)
+                .filter((row) => row.score >= MIN_MATCH_SCORE)
                 .map((row, idx) => ({
                   ...row,
                   rank: idx + 1,
@@ -538,6 +511,13 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
         hydrated.sort((a, b) => Number(a.price) - Number(b.price));
       } else if (filter?.sortBy === "price_desc") {
         hydrated.sort((a, b) => Number(b.price) - Number(a.price));
+      } else if (filter?.sortBy === "release_desc") {
+        hydrated.sort((a, b) => {
+          if (!a.releaseDate && !b.releaseDate) return 0;
+          if (!a.releaseDate) return 1;
+          if (!b.releaseDate) return -1;
+          return b.releaseDate.localeCompare(a.releaseDate);
+        });
       } else {
         hydrated.sort((a, b) => {
           const scoreDiff = (rrfById.get(b.id) ?? 0) - (rrfById.get(a.id) ?? 0);

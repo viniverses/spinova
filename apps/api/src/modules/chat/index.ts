@@ -2,6 +2,8 @@ export * from "./domain/chat.errors.ts";
 export * from "./domain/chat.types.ts";
 export {
   StreamChatMessageUseCase,
+  type ChatStreamSummary,
+  type ChatToolCallTrace,
   type StreamChatMessage,
   type StreamChatMessageDependencies,
 } from "./application/use-cases/stream-chat-message.use-case.ts";

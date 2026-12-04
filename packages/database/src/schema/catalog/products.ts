@@ -40,6 +40,7 @@ export const products = pgTable(
   (table) => [
     uniqueIndex("products_sku_uidx").on(table.sku),
     index("products_album_id_idx").on(table.albumId),
+    index("products_price_idx").on(table.price),
     index("products_stock_quantity_idx").on(table.stockQuantity),
     check("products_price_non_negative", sql`${table.price} >= 0`),
     check(

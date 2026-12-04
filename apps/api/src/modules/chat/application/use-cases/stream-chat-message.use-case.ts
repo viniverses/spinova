@@ -1,27 +1,54 @@
 import { ChatServiceUnavailableError } from "../../domain/chat.errors.ts";
-import {
-  classifyChatIntent,
-  isSmallTalkMessage,
-  normalizeChatText,
-  type ChatIntent,
-} from "../../domain/chat-intent.ts";
+import { CHAT_TOOLS, getToolActivityLabel } from "../../domain/chat-tools.ts";
 import { buildCuratorMessages } from "../../domain/prompt-builder.ts";
 import type {
   ChatRecommendedProduct,
   ChatSource,
   ChatStreamEvent,
-  ChatUserContext,
-  RetrievedKnowledgeChunk,
+  ChatToolCall,
+  LlmMessage,
   SendChatMessageInput,
 } from "../../domain/chat.types.ts";
 import type {
   ChatCatalogPort,
   ChatUserContextPort,
   EmbeddingPort,
-  IntentRouterPort,
   KnowledgeRetrieverPort,
   LlmChatPort,
 } from "../chat.ports.ts";
+import {
+  ChatToolExecutor,
+  type ToolExecutionOutcome,
+  type ToolExecutionStatus,
+} from "../chat-tool-executor.ts";
+
+export interface ChatToolCallTrace {
+  round: number;
+  name: string;
+  args: Record<string, unknown>;
+  status: ToolExecutionStatus;
+  resultCount: number;
+  productsCount: number;
+  sourcesCount: number;
+  embedMs: number;
+  retrievalMs: number;
+  cached: boolean;
+  error?: string;
+}
+
+export interface ChatStreamSummary {
+  rounds: number;
+  embedMs: number;
+  retrievalMs: number;
+  ttftMs: number | null;
+  totalMs: number;
+  toolCalls: number;
+  emptyToolCalls: number;
+  failedToolCalls: number;
+  tools: ChatToolCallTrace[];
+  sources: number;
+  products: number;
+}
 
 export interface StreamChatMessage {
   execute(
@@ -36,69 +63,90 @@ export interface StreamChatMessageDependencies {
   userContext: ChatUserContextPort;
   catalog: ChatCatalogPort;
   llmChat: LlmChatPort;
-  intentRouter?: IntentRouterPort;
+  onStreamComplete?: (summary: ChatStreamSummary) => void;
 }
 
-const HELP_MIN_SIMILARITY = 0.45;
-const HELP_HIGH_CONFIDENCE_SIMILARITY = 0.65;
-const HELP_MAX_CHUNKS_PER_TOPIC = 2;
-const PRODUCT_MIN_SIMILARITY = 0.55;
-const HELP_DOMINANCE_MARGIN = 0.03;
+const MAX_TOOL_ROUNDS = 3;
+const MAX_TOOL_CALLS_PER_ROUND = 4;
 const MAX_RECOMMENDED_PRODUCTS = 4;
 
-const EMPTY_USER_CONTEXT: ChatUserContext = {
-  recentOrders: [],
-  purchasedProductIds: [],
-  purchasedArtists: [],
-  preferredGenres: [],
-  wishlist: [],
-  cart: [],
+const canonicalizeValue = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(canonicalizeValue);
+  if (typeof value === "object" && value !== null) {
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      sorted[key] = canonicalizeValue((value as Record<string, unknown>)[key]);
+    }
+    return sorted;
+  }
+  return value;
 };
 
-const buildEmbeddingQuery = (
-  message: string,
-  effectiveQuery: string,
-  useTasteProfile: boolean,
-  userContext: ChatUserContext | null,
-): string => {
-  if (useTasteProfile && userContext) {
-    const tasteSignals = [
-      ...userContext.purchasedArtists.slice(0, 5),
-      ...userContext.wishlist.slice(0, 3).map((item) => item.artistName),
-      ...userContext.preferredGenres.slice(0, 4),
-    ];
-    if (tasteSignals.length > 0) {
-      return `search_query: ${message}\nPerfil musical: ${[...new Set(tasteSignals)].join(", ")}`;
+const buildToolCacheKey = (call: ChatToolCall): string =>
+  `${call.function.name}:${JSON.stringify(canonicalizeValue(call.function.arguments))}`;
+
+/**
+ * Balances products across multiple tool batches (e.g. cheapest + most expensive)
+ * while preserving each batch's internal order and capping at `maxProducts`.
+ */
+const mergeProductGroups = (
+  groups: ChatRecommendedProduct[][],
+  maxProducts: number,
+): ChatRecommendedProduct[] => {
+  const nonEmpty = groups.filter((group) => group.length > 0);
+  if (nonEmpty.length === 0) return [];
+  if (nonEmpty.length === 1) {
+    const seen = new Set<string>();
+    const unique: ChatRecommendedProduct[] = [];
+    for (const product of nonEmpty[0]!) {
+      if (seen.has(product.id)) continue;
+      seen.add(product.id);
+      unique.push(product);
+      if (unique.length >= maxProducts) break;
+    }
+    return unique;
+  }
+
+  const perGroupQuota = Math.max(1, Math.floor(maxProducts / nonEmpty.length));
+  const seen = new Set<string>();
+  const result: ChatRecommendedProduct[] = [];
+
+  for (const group of nonEmpty) {
+    let taken = 0;
+    for (const product of group) {
+      if (result.length >= maxProducts || taken >= perGroupQuota) break;
+      if (seen.has(product.id)) continue;
+      seen.add(product.id);
+      result.push(product);
+      taken += 1;
     }
   }
 
-  return `search_query: ${effectiveQuery}`;
-};
-
-const buildSources = (chunks: RetrievedKnowledgeChunk[]): ChatSource[] => {
-  const seen = new Set<string>();
-  const sources: ChatSource[] = [];
-
-  for (const chunk of chunks) {
-    const topicId = chunk.metadata.helpTopicId ?? chunk.sourceId;
-    if (seen.has(topicId)) continue;
-    seen.add(topicId);
-
-    const cleanTitle = chunk.title.split(" — ")[0]?.trim() || chunk.title;
-
-    sources.push({
-      id: `rag-${topicId}`,
-      title: cleanTitle,
-      domain: chunk.metadata.domain ?? "Base Spinova",
-      helpTopicId: topicId,
-    });
+  if (result.length < maxProducts) {
+    for (const group of nonEmpty) {
+      for (const product of group) {
+        if (result.length >= maxProducts) break;
+        if (seen.has(product.id)) continue;
+        seen.add(product.id);
+        result.push(product);
+      }
+    }
   }
 
-  return sources;
+  return result;
 };
 
 export class StreamChatMessageUseCase implements StreamChatMessage {
-  constructor(private readonly deps: StreamChatMessageDependencies) {}
+  private readonly toolExecutor: ChatToolExecutor;
+
+  constructor(private readonly deps: StreamChatMessageDependencies) {
+    this.toolExecutor = new ChatToolExecutor({
+      embedding: deps.embedding,
+      knowledgeRetriever: deps.knowledgeRetriever,
+      userContext: deps.userContext,
+      catalog: deps.catalog,
+    });
+  }
 
   async *execute(
     input: SendChatMessageInput,
@@ -108,291 +156,236 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
 
     const startedAt = Date.now();
     const trimmedMessage = input.message.trim();
-    const normalizedMessage = normalizeChatText(trimmedMessage);
-
-    // Fast-path: obvious small-talk skips the LLM router and all RAG/DB work
-    if (isSmallTalkMessage(normalizedMessage)) {
-      yield* this.streamDirectReply(input, [], [], null, signal, {
-        startedAt,
-        embedMs: 0,
-        retrievalMs: 0,
-      });
-      return;
-    }
-
-    const routedIntent = this.deps.intentRouter
-      ? await this.deps.intentRouter.route(input.message, input.history, signal)
-      : null;
-
-    if (signal?.aborted) return;
-
-    const intent =
-      routedIntent ?? classifyChatIntent(input.message, input.history);
-
-    if (intent.isSmallTalk) {
-      yield* this.streamDirectReply(input, [], [], null, signal, {
-        startedAt,
-        embedMs: 0,
-        retrievalMs: 0,
-      });
-      return;
-    }
-
-    yield {
-      type: "activity",
-      activity: {
-        id: "step-retrieve",
-        type: "step",
-        label: intent.needsUserContext
-          ? "Consultando base Spinova e seu histórico..."
-          : "Consultando base Spinova...",
-        status: "active",
-      },
-    };
-
-    const [userContext, lexicalMatches, filteredMatches] = await Promise.all([
-      intent.needsUserContext
-        ? this.loadUserDataForIntent(input.userId, intent).catch((error) => {
-            console.warn("[chat] Failed to load user context", error);
-            return null;
-          })
-        : Promise.resolve(null),
-      intent.skipCatalogSearch
-        ? Promise.resolve([])
-        : this.deps.catalog
-            .findByTextMatch(intent.effectiveQuery, MAX_RECOMMENDED_PRODUCTS)
-            .catch((error) => {
-              console.warn("[chat] Failed to run lexical catalog match", error);
-              return [];
-            }),
-      intent.catalogFilter && this.deps.catalog.findByFilters
-        ? this.deps.catalog
-            .findByFilters({
-              filter: intent.catalogFilter,
-              limit: MAX_RECOMMENDED_PRODUCTS,
-            })
-            .catch((error) => {
-              console.warn(
-                "[chat] Failed to run structured catalog filter",
-                error,
-              );
-              return [];
-            })
-        : Promise.resolve([]),
-    ]);
-
-    if (signal?.aborted) return;
-
-    const useTasteProfile =
-      intent.wantsRecommendations &&
-      (intent.isPersonalizedRec ||
-        (lexicalMatches.length === 0 && filteredMatches.length === 0));
-
-    const useHybridSearch =
-      Boolean(this.deps.catalog.searchHybrid) &&
-      !intent.skipCatalogSearch &&
-      intent.catalogFilter !== null &&
-      lexicalMatches.length === 0;
-
-    const skipProductVector =
-      intent.skipCatalogSearch ||
-      (!useHybridSearch && filteredMatches.length > 0) ||
-      (!intent.wantsRecommendations && lexicalMatches.length > 0);
-    const needsVectorSearch = !intent.skipHelp || !skipProductVector;
-
-    const embedStartedAt = Date.now();
-    const embeddings = needsVectorSearch
-      ? await this.deps.embedding
-          .embed(
-            [
-              buildEmbeddingQuery(
-                intent.trimmedMessage,
-                intent.effectiveQuery,
-                useTasteProfile,
-                userContext,
-              ),
-            ],
-            signal,
-          )
-          .catch((error) => {
-            if (signal?.aborted) return [];
-            console.warn(
-              "[chat] Failed to embed query; continuing without vector retrieval",
-              error,
-            );
-            return [];
-          })
-      : [];
-    const embedMs = needsVectorSearch ? Date.now() - embedStartedAt : 0;
-
-    if (signal?.aborted) return;
-
-    const retrievalStartedAt = Date.now();
-    const [{ helpChunks, productChunks }, hybridMatches] = await Promise.all([
-      this.retrieveKnowledge(embeddings[0] ?? [], {
-        wantsRecommendations: intent.wantsRecommendations,
-        preserveHelp: intent.wantsPolicy,
-        skipProducts: skipProductVector || useHybridSearch,
-        skipHelp: intent.skipHelp,
-      }),
-      useHybridSearch && this.deps.catalog.searchHybrid
-        ? this.deps.catalog
-            .searchHybrid({
-              query: intent.effectiveQuery,
-              queryEmbedding: embeddings[0] ?? [],
-              filter: intent.catalogFilter,
-              excludeProductIds: intent.wantsRecommendations
-                ? (userContext?.purchasedProductIds ?? [])
-                : [],
-              minVectorSimilarity: PRODUCT_MIN_SIMILARITY,
-              limit: MAX_RECOMMENDED_PRODUCTS,
-            })
-            .catch((error) => {
-              console.warn("[chat] Failed to run hybrid catalog search", error);
-              return [];
-            })
-        : Promise.resolve([]),
-    ]);
-    const retrievalMs = Date.now() - retrievalStartedAt;
-
-    if (signal?.aborted) return;
-
-    if (intent.needsUserContext && userContext !== null) {
-      yield {
-        type: "activity",
-        activity: {
-          id: "step-user-context",
-          type: "step",
-          label: intent.wantsOrders
-            ? "Pedidos recentes verificados"
-            : intent.wantsWishlist
-              ? "Lista de desejos consultada"
-              : intent.wantsCart
-                ? "Carrinho consultado"
-                : "Histórico de compras analisado",
-          status: "complete",
-        },
-      };
-    }
-
-    const {
-      products: recommendedProducts,
-      isRecommendationFallback,
-    } = await this.resolveRecommendedProducts({
-      lexicalMatches,
-      filteredMatches: hybridMatches.length > 0 ? hybridMatches : filteredMatches,
-      productChunks,
-      userContext,
-      wantsRecommendations: intent.wantsRecommendations,
-      wantsPolicy: intent.wantsPolicy,
-      isOrderOnly: intent.isOrderOnly,
-      isWishlistOnly: intent.isWishlistOnly,
-      isCartOnly: intent.isCartOnly,
-      useTasteProfile,
-    });
-
-    if (signal?.aborted) return;
-
-    const sources = buildSources(helpChunks);
-
-    if (sources.length > 0 || recommendedProducts.length > 0) {
-      yield {
-        type: "activity",
-        activity: {
-          id: "rag-search",
-          type: "search",
-          query: intent.trimmedMessage,
-          results: [
-            ...sources.map((s) => ({
-              id: s.id,
-              title: s.title,
-              domain: s.domain,
-            })),
-            ...recommendedProducts.slice(0, 3).map((p) => ({
-              id: `prod-${p.id}`,
-              title: `${p.title} — ${p.artist.name}`,
-              domain: "Catálogo Spinova",
-            })),
-          ],
-        },
-      };
-    }
-
-    if (sources.length > 0) yield { type: "sources", sources };
-    if (recommendedProducts.length > 0) {
-      yield { type: "products", products: recommendedProducts };
-    }
-
-    yield* this.streamDirectReply(
-      input,
-      helpChunks,
-      recommendedProducts,
-      userContext,
-      signal,
-      { startedAt, embedMs, retrievalMs },
-      isRecommendationFallback,
-    );
-  }
-
-  private async loadUserDataForIntent(
-    userId: string,
-    intent: ChatIntent,
-  ): Promise<ChatUserContext> {
-    if (
-      intent.isOrderOnly &&
-      this.deps.userContext.getOrders
-    ) {
-      const orders = await this.deps.userContext.getOrders(userId);
-      return { ...EMPTY_USER_CONTEXT, ...orders };
-    }
-
-    if (
-      intent.isWishlistOnly &&
-      this.deps.userContext.getWishlist
-    ) {
-      const wishlist = await this.deps.userContext.getWishlist(userId);
-      return { ...EMPTY_USER_CONTEXT, wishlist };
-    }
-
-    if (
-      intent.isCartOnly &&
-      this.deps.userContext.getCart
-    ) {
-      const cart = await this.deps.userContext.getCart(userId);
-      return { ...EMPTY_USER_CONTEXT, cart };
-    }
-
-    return this.deps.userContext.getUserContext(userId);
-  }
-
-  private async *streamDirectReply(
-    input: SendChatMessageInput,
-    helpChunks: RetrievedKnowledgeChunk[],
-    recommendedProducts: ChatRecommendedProduct[],
-    userContext: ChatUserContext | null,
-    signal: AbortSignal | undefined,
-    timing: { startedAt: number; embedMs: number; retrievalMs: number },
-    isRecommendationFallback = false,
-  ): AsyncGenerator<ChatStreamEvent, void, unknown> {
-    const llmMessages = buildCuratorMessages({
-      message: input.message,
+    const messages: LlmMessage[] = buildCuratorMessages({
+      message: trimmedMessage,
       history: input.history,
-      helpChunks,
-      recommendedProducts,
-      userContext,
-      isRecommendationFallback,
     });
 
-    const llmStartedAt = Date.now();
+    const toolCache = new Map<string, ToolExecutionOutcome>();
+    const toolTraces: ChatToolCallTrace[] = [];
+    const productGroups: ChatRecommendedProduct[][] = [];
+    const collectedSources: ChatSource[] = [];
+    const seenSourceIds = new Set<string>();
+
+    let roundsExecuted = 0;
+    let totalEmbedMs = 0;
+    let totalRetrievalMs = 0;
+    let totalToolCalls = 0;
+    let emptyToolCalls = 0;
+    let failedToolCalls = 0;
     let ttftMs: number | null = null;
     let emittedText = false;
+    let metadataDirty = false;
+    let stepCounter = 0;
 
-    for await (const chunk of this.deps.llmChat.streamChat(llmMessages, signal)) {
+    const flushMetadata = function* (): Generator<ChatStreamEvent, void, unknown> {
+      if (!metadataDirty) return;
+      metadataDirty = false;
+
+      const products = mergeProductGroups(
+        productGroups,
+        MAX_RECOMMENDED_PRODUCTS,
+      );
+
+      if (collectedSources.length > 0 || products.length > 0) {
+        yield {
+          type: "activity",
+          activity: {
+            id: "rag-search",
+            type: "search",
+            query: trimmedMessage,
+            results: [
+              ...collectedSources.map((s) => ({
+                id: s.id,
+                title: s.title,
+                domain: s.domain,
+              })),
+              ...products.slice(0, 3).map((p) => ({
+                id: `prod-${p.id}`,
+                title: `${p.title} — ${p.artist.name}`,
+                domain: "Catálogo Spinova",
+              })),
+            ],
+          },
+        };
+      }
+
+      if (collectedSources.length > 0) {
+        yield { type: "sources", sources: [...collectedSources] };
+      }
+
+      if (products.length > 0) {
+        yield { type: "products", products };
+      }
+    };
+
+    for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
       if (signal?.aborted) return;
-      if (chunk.length > 0) {
-        if (ttftMs === null) ttftMs = Date.now() - llmStartedAt;
-        if (chunk.trim().length > 0) emittedText = true;
-        yield { type: "delta", content: chunk };
+
+      roundsExecuted = round + 1;
+      const allowTools = round < MAX_TOOL_ROUNDS;
+      const pendingToolCalls: ChatToolCall[] = [];
+      let roundText = "";
+      let needsParagraphBreak = emittedText;
+
+      const turnStartedAt = Date.now();
+
+      for await (const chunk of this.deps.llmChat.streamChatTurn(
+        messages,
+        allowTools ? { tools: CHAT_TOOLS } : undefined,
+        signal,
+      )) {
+        if (signal?.aborted) return;
+
+        if (chunk.type === "tool_calls") {
+          for (const call of chunk.toolCalls) {
+            if (pendingToolCalls.length < MAX_TOOL_CALLS_PER_ROUND) {
+              pendingToolCalls.push(call);
+            }
+          }
+          continue;
+        }
+
+        if (chunk.content.length > 0 && pendingToolCalls.length === 0) {
+          if (metadataDirty) {
+            yield* flushMetadata();
+          }
+
+          if (needsParagraphBreak && chunk.content.trim().length > 0) {
+            needsParagraphBreak = false;
+            yield { type: "delta", content: "\n\n" };
+          }
+
+          if (ttftMs === null) {
+            ttftMs = Date.now() - turnStartedAt;
+          }
+          if (chunk.content.trim().length > 0) {
+            emittedText = true;
+          }
+          roundText += chunk.content;
+          yield { type: "delta", content: chunk.content };
+        }
+      }
+
+      if (signal?.aborted) return;
+
+      if (pendingToolCalls.length === 0) {
+        break;
+      }
+
+      const stepEntries = pendingToolCalls.map((call) => {
+        stepCounter += 1;
+        return {
+          call,
+          stepId: `tool-${stepCounter}-${call.function.name}`,
+          labels: getToolActivityLabel(
+            call.function.name,
+            call.function.arguments,
+          ),
+        };
+      });
+
+      for (const entry of stepEntries) {
+        yield {
+          type: "activity",
+          activity: {
+            id: entry.stepId,
+            type: "step",
+            label: entry.labels.active,
+            status: "active",
+          },
+        };
+      }
+
+      const executions = await Promise.all(
+        stepEntries.map(async ({ call }) => {
+          const cacheKey = buildToolCacheKey(call);
+          const cached = toolCache.get(cacheKey);
+          if (cached) return { outcome: cached, cached: true };
+
+          const outcome = await this.toolExecutor.execute(
+            call,
+            { userId: input.userId, userMessage: trimmedMessage },
+            signal,
+          );
+          if (!signal?.aborted) {
+            toolCache.set(cacheKey, outcome);
+          }
+          return { outcome, cached: false };
+        }),
+      );
+
+      if (signal?.aborted) return;
+
+      totalToolCalls += pendingToolCalls.length;
+
+      for (let i = 0; i < stepEntries.length; i += 1) {
+        const entry = stepEntries[i]!;
+        const { outcome, cached } = executions[i]!;
+        const embedMs = cached ? 0 : outcome.embedMs;
+        const retrievalMs = cached ? 0 : outcome.retrievalMs;
+
+        totalEmbedMs += embedMs;
+        totalRetrievalMs += retrievalMs;
+
+        if (outcome.status === "empty") {
+          emptyToolCalls += 1;
+        } else if (outcome.status === "error") {
+          failedToolCalls += 1;
+        }
+
+        toolTraces.push({
+          round,
+          name: entry.call.function.name,
+          args: entry.call.function.arguments,
+          status: outcome.status,
+          resultCount: outcome.resultCount,
+          productsCount: outcome.products.length,
+          sourcesCount: outcome.sources.length,
+          embedMs,
+          retrievalMs,
+          cached,
+          ...(outcome.errorMessage ? { error: outcome.errorMessage } : {}),
+        });
+
+        yield {
+          type: "activity",
+          activity: {
+            id: entry.stepId,
+            type: "step",
+            label: entry.labels.complete,
+            status: "complete",
+          },
+        };
+
+        if (outcome.products.length > 0) {
+          productGroups.push(outcome.products);
+          metadataDirty = true;
+        }
+
+        for (const source of outcome.sources) {
+          if (seenSourceIds.has(source.id)) continue;
+          seenSourceIds.add(source.id);
+          collectedSources.push(source);
+          metadataDirty = true;
+        }
+      }
+
+      messages.push({
+        role: "assistant",
+        content: roundText,
+        tool_calls: pendingToolCalls,
+      });
+
+      for (let i = 0; i < pendingToolCalls.length; i += 1) {
+        const call = pendingToolCalls[i]!;
+        const { outcome } = executions[i]!;
+        messages.push({
+          role: "tool",
+          tool_name: call.function.name,
+          ...(call.id ? { tool_call_id: call.id } : {}),
+          content: outcome.content,
+        });
       }
     }
 
@@ -404,260 +397,30 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       );
     }
 
+    const finalProducts = mergeProductGroups(
+      productGroups,
+      MAX_RECOMMENDED_PRODUCTS,
+    );
+    const summary: ChatStreamSummary = {
+      rounds: roundsExecuted,
+      embedMs: totalEmbedMs,
+      retrievalMs: totalRetrievalMs,
+      ttftMs,
+      totalMs: Date.now() - startedAt,
+      toolCalls: totalToolCalls,
+      emptyToolCalls,
+      failedToolCalls,
+      tools: toolTraces,
+      sources: collectedSources.length,
+      products: finalProducts.length,
+    };
+
+    this.deps.onStreamComplete?.(summary);
+
     if (!process.env.VITEST && process.env.NODE_ENV !== "test") {
-      console.info("[chat] Completed stream", {
-        embedMs: timing.embedMs,
-        retrievalMs: timing.retrievalMs,
-        ttftMs,
-        totalMs: Date.now() - timing.startedAt,
-        helpChunks: helpChunks.length,
-        products: recommendedProducts.length,
-      });
+      console.info("[chat] Completed stream", summary);
     }
 
     yield { type: "done" };
-  }
-
-  private async retrieveKnowledge(
-    queryEmbedding: number[],
-    options: {
-      wantsRecommendations: boolean;
-      preserveHelp: boolean;
-      skipProducts: boolean;
-      skipHelp: boolean;
-    },
-  ): Promise<{
-    helpChunks: RetrievedKnowledgeChunk[];
-    productChunks: RetrievedKnowledgeChunk[];
-  }> {
-    if (queryEmbedding.length === 0) {
-      return { helpChunks: [], productChunks: [] };
-    }
-
-    const [rawHelpChunks, rawProductChunks] = await Promise.all([
-      options.skipHelp
-        ? Promise.resolve([])
-        : this.deps.knowledgeRetriever
-            .searchSimilar(queryEmbedding, {
-              sourceType: "help_topic",
-              limit: 5,
-              minSimilarity: HELP_MIN_SIMILARITY,
-              maxPerSource: HELP_MAX_CHUNKS_PER_TOPIC,
-            })
-            .catch((error) => {
-              console.warn(
-                "[chat] Failed to retrieve help knowledge chunks",
-                error,
-              );
-              return [];
-            }),
-      options.skipProducts
-        ? Promise.resolve([])
-        : this.deps.knowledgeRetriever
-            .searchSimilar(queryEmbedding, {
-              sourceType: "product",
-              limit: 6,
-              minSimilarity: PRODUCT_MIN_SIMILARITY,
-            })
-            .catch((error) => {
-              console.warn(
-                "[chat] Failed to retrieve product knowledge chunks",
-                error,
-              );
-              return [];
-            }),
-    ]);
-
-    const topHelp = rawHelpChunks[0]?.similarity ?? 0;
-    const topProduct = rawProductChunks[0]?.similarity ?? 0;
-
-    if (
-      !options.wantsRecommendations &&
-      topHelp > 0 &&
-      topHelp >= topProduct + HELP_DOMINANCE_MARGIN
-    ) {
-      return { helpChunks: rawHelpChunks, productChunks: [] };
-    }
-
-    if (
-      !options.preserveHelp &&
-      topHelp < HELP_HIGH_CONFIDENCE_SIMILARITY &&
-      topProduct > 0 &&
-      topProduct >= topHelp + HELP_DOMINANCE_MARGIN
-    ) {
-      return { helpChunks: [], productChunks: rawProductChunks };
-    }
-
-    return { helpChunks: rawHelpChunks, productChunks: rawProductChunks };
-  }
-
-  private async resolveRecommendedProducts(input: {
-    lexicalMatches: ChatRecommendedProduct[];
-    filteredMatches: ChatRecommendedProduct[];
-    productChunks: RetrievedKnowledgeChunk[];
-    userContext: ChatUserContext | null;
-    wantsRecommendations: boolean;
-    wantsPolicy: boolean;
-    isOrderOnly: boolean;
-    isWishlistOnly: boolean;
-    isCartOnly: boolean;
-    useTasteProfile: boolean;
-  }): Promise<{
-    products: ChatRecommendedProduct[];
-    isRecommendationFallback: boolean;
-  }> {
-    const {
-      lexicalMatches,
-      filteredMatches,
-      productChunks,
-      userContext,
-      wantsRecommendations,
-      wantsPolicy,
-      isOrderOnly,
-      isWishlistOnly,
-      isCartOnly,
-      useTasteProfile,
-    } = input;
-
-    if (isOrderOnly) {
-      return { products: [], isRecommendationFallback: false };
-    }
-
-    if (isWishlistOnly) {
-      const wishlistIds = (userContext?.wishlist ?? [])
-        .map((item) => item.productId)
-        .slice(0, MAX_RECOMMENDED_PRODUCTS);
-      if (wishlistIds.length === 0) {
-        return { products: [], isRecommendationFallback: false };
-      }
-      const products = await this.deps.catalog
-        .findByIds(wishlistIds)
-        .catch((error) => {
-          console.warn("[chat] Failed to hydrate wishlist products", error);
-          return [];
-        });
-      return { products, isRecommendationFallback: false };
-    }
-
-    if (isCartOnly) {
-      const cartIds = (userContext?.cart ?? [])
-        .map((item) => item.productId)
-        .slice(0, MAX_RECOMMENDED_PRODUCTS);
-      if (cartIds.length === 0) {
-        return { products: [], isRecommendationFallback: false };
-      }
-      const products = await this.deps.catalog
-        .findByIds(cartIds)
-        .catch((error) => {
-          console.warn("[chat] Failed to hydrate cart products", error);
-          return [];
-        });
-      return { products, isRecommendationFallback: false };
-    }
-
-    if (!wantsRecommendations && filteredMatches.length > 0) {
-      return {
-        products: filteredMatches.slice(0, MAX_RECOMMENDED_PRODUCTS),
-        isRecommendationFallback: false,
-      };
-    }
-
-    if (!wantsRecommendations && lexicalMatches.length > 0) {
-      return {
-        products: lexicalMatches.slice(
-          0,
-          wantsPolicy ? 1 : MAX_RECOMMENDED_PRODUCTS,
-        ),
-        isRecommendationFallback: false,
-      };
-    }
-
-    const effectiveContext = userContext ?? EMPTY_USER_CONTEXT;
-    const owned = new Set(effectiveContext.purchasedProductIds);
-    const seenIds = new Set<string>();
-    const combined: ChatRecommendedProduct[] = [];
-
-    for (const product of [...filteredMatches, ...lexicalMatches]) {
-      if (seenIds.has(product.id)) continue;
-      if (wantsRecommendations && owned.has(product.id)) continue;
-      seenIds.add(product.id);
-      combined.push(product);
-    }
-
-    const vectorIds = [
-      ...new Set(
-        productChunks
-          .map((c) => c.metadata.productId ?? c.sourceId)
-          .filter((id) => Boolean(id) && !seenIds.has(id)),
-      ),
-    ];
-
-    if (vectorIds.length > 0) {
-      const hydrated = await this.deps.catalog
-        .findByIds(vectorIds)
-        .catch((error) => {
-          console.warn("[chat] Failed to hydrate vector products", error);
-          return [];
-        });
-      const filtered = wantsRecommendations
-        ? hydrated.filter((p) => !owned.has(p.id))
-        : hydrated;
-
-      const prioritized = [...filtered].sort((a, b) =>
-        a.inStock === b.inStock ? 0 : a.inStock ? -1 : 1,
-      );
-
-      for (const product of prioritized) {
-        if (seenIds.has(product.id)) continue;
-        seenIds.add(product.id);
-        combined.push(product);
-      }
-    }
-
-    let recommended = combined.slice(0, MAX_RECOMMENDED_PRODUCTS);
-    let isRecommendationFallback = false;
-
-    if (
-      wantsRecommendations &&
-      recommended.length < MAX_RECOMMENDED_PRODUCTS &&
-      (useTasteProfile || recommended.length === 0)
-    ) {
-      const excludeProductIds = [
-        ...new Set([
-          ...effectiveContext.purchasedProductIds,
-          ...effectiveContext.wishlist.map((item) => item.productId),
-          ...(effectiveContext.cart ?? []).map((item) => item.productId),
-          ...recommended.map((p) => p.id),
-        ]),
-      ];
-
-      const extra = await this.deps.catalog
-        .findRecommendations({
-          excludeProductIds,
-          preferredGenres: useTasteProfile
-            ? effectiveContext.preferredGenres
-            : [],
-          limit: MAX_RECOMMENDED_PRODUCTS - recommended.length,
-        })
-        .catch((error) => {
-          console.warn("[chat] Failed to load fallback recommendations", error);
-          return [];
-        });
-
-      if (
-        combined.length === 0 &&
-        extra.length > 0 &&
-        !(useTasteProfile && effectiveContext.preferredGenres.length > 0)
-      ) {
-        isRecommendationFallback = true;
-      }
-
-      recommended = [...recommended, ...extra].slice(
-        0,
-        MAX_RECOMMENDED_PRODUCTS,
-      );
-    }
-
-    return { products: recommended, isRecommendationFallback };
   }
 }

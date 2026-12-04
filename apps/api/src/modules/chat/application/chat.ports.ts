@@ -1,8 +1,8 @@
-import type { ChatIntent } from "../domain/chat-intent.ts";
 import type {
   CatalogStructuredFilter,
   ChatCartItemSummary,
-  ChatHistoryMessage,
+  ChatLlmStreamChunk,
+  ChatLlmTurnOptions,
   ChatOrderSummary,
   ChatRecommendedProduct,
   ChatUserContext,
@@ -12,22 +12,15 @@ import type {
 } from "../domain/chat.types.ts";
 
 export interface LlmChatPort {
-  streamChat(
+  streamChatTurn(
     messages: LlmMessage[],
+    options?: ChatLlmTurnOptions,
     signal?: AbortSignal,
-  ): AsyncGenerator<string, void, unknown>;
+  ): AsyncGenerator<ChatLlmStreamChunk, void, unknown>;
 }
 
 export interface EmbeddingPort {
   embed(texts: string[], signal?: AbortSignal): Promise<number[][]>;
-}
-
-export interface IntentRouterPort {
-  route(
-    message: string,
-    history: ChatHistoryMessage[],
-    signal?: AbortSignal,
-  ): Promise<ChatIntent | null>;
 }
 
 export interface KnowledgeSearchOptions {
@@ -37,23 +30,31 @@ export interface KnowledgeSearchOptions {
   maxPerSource?: number;
 }
 
+export interface HybridKnowledgeSearchInput extends KnowledgeSearchOptions {
+  query: string;
+  queryEmbedding?: number[];
+}
+
 export interface KnowledgeRetrieverPort {
   searchSimilar(
     embedding: number[],
     options: KnowledgeSearchOptions,
   ): Promise<RetrievedKnowledgeChunk[]>;
+  searchHybrid(
+    input: HybridKnowledgeSearchInput,
+  ): Promise<RetrievedKnowledgeChunk[]>;
 }
 
 export interface ChatUserContextPort {
   getUserContext(userId: string): Promise<ChatUserContext>;
-  getOrders?(userId: string): Promise<{
+  getOrders(userId: string): Promise<{
     recentOrders: ChatOrderSummary[];
     purchasedProductIds: string[];
     purchasedArtists: string[];
     preferredGenres: string[];
   }>;
-  getWishlist?(userId: string): Promise<ChatUserContext["wishlist"]>;
-  getCart?(userId: string): Promise<ChatCartItemSummary[]>;
+  getWishlist(userId: string): Promise<ChatUserContext["wishlist"]>;
+  getCart(userId: string): Promise<ChatCartItemSummary[]>;
 }
 
 export interface FindRecommendationsInput {
@@ -82,11 +83,12 @@ export interface ChatCatalogPort {
   findByTextMatch(
     query: string,
     limit: number,
+    filter?: CatalogStructuredFilter | null,
   ): Promise<ChatRecommendedProduct[]>;
-  findByFilters?(
+  findByFilters(
     input: FindByFiltersInput,
   ): Promise<ChatRecommendedProduct[]>;
-  searchHybrid?(
+  searchHybrid(
     input: HybridCatalogSearchInput,
   ): Promise<ChatRecommendedProduct[]>;
   findRecommendations(

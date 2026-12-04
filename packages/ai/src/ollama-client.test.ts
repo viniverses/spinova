@@ -309,4 +309,198 @@ describe("OllamaClient", () => {
       code: "TIMEOUT",
     });
   });
+
+  it("streams tool_calls from /api/chat and sends tools and tool-role messages in payload", async () => {
+    const encoder = new TextEncoder();
+    const ndjson = [
+      JSON.stringify({
+        message: {
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            {
+              id: "call-1",
+              function: {
+                name: "query_catalog",
+                arguments: { sortBy: "price_asc", format: "vinyl", limit: 2 },
+              },
+            },
+            {
+              id: "call-2",
+              function: {
+                name: "query_catalog",
+                arguments: JSON.stringify({ sortBy: "price_desc", limit: 2 }),
+              },
+            },
+          ],
+        },
+        done: false,
+      }),
+      JSON.stringify({
+        message: { role: "assistant", content: "" },
+        done: true,
+      }),
+    ].join("\n");
+
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(ndjson));
+        controller.close();
+      },
+    });
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(body, { status: 200 }));
+
+    const client = new OllamaClient({
+      baseUrl: "http://localhost:11434",
+      model: "qwen2.5:7b",
+      embedModel: "nomic-embed-text",
+      timeoutMs: 5000,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    const chunks = [];
+    for await (const chunk of client.streamChatTurn(
+      [
+        { role: "user", content: "Qual o vinil mais barato e o mais caro?" },
+        {
+          role: "tool",
+          tool_name: "query_catalog",
+          content: JSON.stringify({ totalReturned: 2 }),
+        },
+      ],
+      {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "query_catalog",
+              description: "Consulta catálogo",
+              parameters: { type: "object", properties: {} },
+            },
+          },
+        ],
+      },
+    )) {
+      chunks.push(chunk);
+    }
+
+    expect(chunks).toEqual([
+      {
+        type: "tool_calls",
+        toolCalls: [
+          {
+            id: "call-1",
+            function: {
+              name: "query_catalog",
+              arguments: { sortBy: "price_asc", format: "vinyl", limit: 2 },
+            },
+          },
+          {
+            id: "call-2",
+            function: {
+              name: "query_catalog",
+              arguments: { sortBy: "price_desc", limit: 2 },
+            },
+          },
+        ],
+      },
+    ]);
+
+    const sentBody = JSON.parse(
+      String((fetchMock.mock.calls[0]?.[1] as RequestInit).body),
+    ) as Record<string, unknown>;
+    expect(sentBody.stream).toBe(true);
+    expect(Array.isArray(sentBody.tools)).toBe(true);
+    expect(
+      (sentBody.messages as Array<{ role: string; tool_name?: string }>)[1],
+    ).toMatchObject({ role: "tool", tool_name: "query_catalog" });
+  });
+
+  it("normalizes malformed JSON-string tool arguments to an empty object", async () => {
+    const encoder = new TextEncoder();
+    const ndjson = [
+      JSON.stringify({
+        message: {
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            {
+              function: {
+                name: "get_my_orders",
+                arguments: "{not-valid-json",
+              },
+            },
+          ],
+        },
+        done: true,
+      }),
+    ].join("\n");
+
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(ndjson));
+        controller.close();
+      },
+    });
+
+    const client = new OllamaClient({
+      baseUrl: "http://localhost:11434",
+      model: "qwen2.5:7b",
+      embedModel: "nomic-embed-text",
+      timeoutMs: 5000,
+      fetchImpl: vi
+        .fn()
+        .mockResolvedValue(new Response(body, { status: 200 })) as unknown as typeof fetch,
+    });
+
+    const chunks = [];
+    for await (const chunk of client.streamChatTurn([
+      { role: "user", content: "Meus pedidos" },
+    ])) {
+      chunks.push(chunk);
+    }
+
+    expect(chunks).toEqual([
+      {
+        type: "tool_calls",
+        toolCalls: [{ function: { name: "get_my_orders", arguments: {} } }],
+      },
+    ]);
+  });
+
+  it("rejects non-object chat chunk JSON with INVALID_RESPONSE", async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('"unexpected-string"\n'));
+        controller.close();
+      },
+    });
+
+    const client = new OllamaClient({
+      baseUrl: "http://localhost:11434",
+      model: "qwen2.5:7b",
+      embedModel: "nomic-embed-text",
+      timeoutMs: 5000,
+      fetchImpl: vi
+        .fn()
+        .mockResolvedValue(new Response(body, { status: 200 })) as unknown as typeof fetch,
+    });
+
+    const consume = async () => {
+      for await (const _chunk of client.streamChatTurn([
+        { role: "user", content: "Oi" },
+      ])) {
+        // noop
+      }
+    };
+
+    await expect(consume()).rejects.toMatchObject({
+      name: "AiProviderError",
+      code: "INVALID_RESPONSE",
+    });
+  });
 });
