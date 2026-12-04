@@ -161,7 +161,7 @@ export class OllamaClient implements AiChatProvider, AiEmbeddingProvider {
       Math.min(config.timeoutMs, DEFAULT_EMBED_TIMEOUT_MS);
     this.temperature = config.temperature ?? 0.2;
     this.numPredict = config.numPredict ?? 650;
-    this.numCtx = config.numCtx ?? 4096;
+    this.numCtx = config.numCtx ?? 8192;
     this.fetchImpl = config.fetchImpl ?? fetch;
   }
 

@@ -22,6 +22,14 @@ export class DrizzleKnowledgeRetriever implements KnowledgeRetrieverPort {
         conditions.push(lt(distance, maxDistance));
       }
 
+      const maxPerSource =
+        options.maxPerSource !== undefined && options.maxPerSource > 0
+          ? options.maxPerSource
+          : undefined;
+      const fetchLimit = maxPerSource
+        ? Math.max(options.limit * 3, options.limit)
+        : options.limit;
+
       const rows = await db
         .select({
           id: knowledgeChunks.id,
@@ -35,17 +43,33 @@ export class DrizzleKnowledgeRetriever implements KnowledgeRetrieverPort {
         .from(knowledgeChunks)
         .where(and(...conditions))
         .orderBy(asc(distance))
-        .limit(options.limit);
+        .limit(fetchLimit);
 
-      return rows.map((row) => ({
-        id: row.id,
-        sourceType: row.sourceType,
-        sourceId: row.sourceId,
-        title: row.title,
-        content: row.content,
-        metadata: row.metadata,
-        similarity: Math.max(0, Math.min(1, 1 - Number(row.distance))),
-      }));
+      const results: RetrievedKnowledgeChunk[] = [];
+      const countBySource = new Map<string, number>();
+
+      for (const row of rows) {
+        if (results.length >= options.limit) break;
+
+        if (maxPerSource !== undefined) {
+          const groupKey = row.metadata.helpTopicId ?? row.sourceId;
+          const current = countBySource.get(groupKey) ?? 0;
+          if (current >= maxPerSource) continue;
+          countBySource.set(groupKey, current + 1);
+        }
+
+        results.push({
+          id: row.id,
+          sourceType: row.sourceType,
+          sourceId: row.sourceId,
+          title: row.title,
+          content: row.content,
+          metadata: row.metadata,
+          similarity: Math.max(0, Math.min(1, 1 - Number(row.distance))),
+        });
+      }
+
+      return results;
     } catch (error) {
       throw new RepositoryError("searchSimilar", "knowledge_chunks", error);
     }

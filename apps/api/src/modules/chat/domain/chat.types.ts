@@ -32,6 +32,17 @@ export interface ChatSource {
   helpTopicId?: string;
 }
 
+export interface CatalogStructuredFilter {
+  onSale?: boolean;
+  edition?: ChatRecommendedProduct["edition"];
+  format?: ChatRecommendedProduct["format"];
+  isImported?: boolean;
+  inStockOnly?: boolean;
+  maxPrice?: number;
+  minPrice?: number;
+  sortBy?: "price_asc" | "price_desc" | "release_desc" | "newest";
+}
+
 export interface ChatRecommendedProduct {
   id: string;
   title: string;
@@ -84,6 +95,15 @@ export interface ChatOrderSummary {
   }>;
 }
 
+export interface ChatCartItemSummary {
+  productId: string;
+  title: string;
+  artistName: string;
+  genre: string | null;
+  quantity: number;
+  price: string;
+}
+
 export interface ChatUserContext {
   recentOrders: ChatOrderSummary[];
   purchasedProductIds: string[];
@@ -95,6 +115,7 @@ export interface ChatUserContext {
     artistName: string;
     genre: string | null;
   }>;
+  cart?: ChatCartItemSummary[];
 }
 
 export type ChatStreamEvent =

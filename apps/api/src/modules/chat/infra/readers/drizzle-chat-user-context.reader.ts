@@ -1,6 +1,8 @@
 import {
   albums,
   artists,
+  cartItems,
+  carts,
   db,
   orderItems,
   orders,
@@ -27,7 +29,7 @@ const INACTIVE_ORDER_STATUSES = new Set<ChatOrderSummary["status"]>([
 export class DrizzleChatUserContextReader implements ChatUserContextPort {
   async getUserContext(userId: string): Promise<ChatUserContext> {
     try {
-      const [orderRows, wishlistRows] = await Promise.all([
+      const [orderRows, wishlistRows, cartRows] = await Promise.all([
         db
           .select({
             id: orders.id,
@@ -53,6 +55,22 @@ export class DrizzleChatUserContextReader implements ChatUserContextPort {
           .where(eq(wishlists.userId, userId))
           .orderBy(desc(wishlists.createdAt))
           .limit(8),
+        db
+          .select({
+            productId: products.id,
+            title: albums.title,
+            artistName: artists.name,
+            genre: albums.genre,
+            quantity: cartItems.quantity,
+            price: products.price,
+          })
+          .from(carts)
+          .innerJoin(cartItems, eq(cartItems.cartId, carts.id))
+          .innerJoin(products, eq(cartItems.productId, products.id))
+          .innerJoin(albums, eq(products.albumId, albums.id))
+          .innerJoin(artists, eq(albums.artistId, artists.id))
+          .where(eq(carts.userId, userId))
+          .limit(10),
       ]);
 
       const orderStatusById = new Map(
@@ -108,6 +126,10 @@ export class DrizzleChatUserContextReader implements ChatUserContextPort {
         if (row.genre) preferredGenres.add(row.genre);
       }
 
+      for (const row of cartRows) {
+        if (row.genre) preferredGenres.add(row.genre);
+      }
+
       const recentOrders: ChatOrderSummary[] = orderRows
         .slice(0, MAX_RECENT_ORDERS_SUMMARY)
         .map((row) => ({
@@ -124,6 +146,7 @@ export class DrizzleChatUserContextReader implements ChatUserContextPort {
         purchasedArtists: [...purchasedArtists],
         preferredGenres: [...preferredGenres],
         wishlist: wishlistRows,
+        cart: cartRows,
       };
     } catch (error) {
       throw new RepositoryError("getUserContext", "orders", error);

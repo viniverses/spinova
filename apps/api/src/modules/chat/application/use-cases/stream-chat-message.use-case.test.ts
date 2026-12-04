@@ -1045,4 +1045,107 @@ describe("StreamChatMessageUseCase", () => {
       flowerBoy,
     ]);
   });
+
+  it("uses structured catalog filters for price/promo queries without product vector search", async () => {
+    const findByFilters = vi.fn().mockResolvedValue([sampleProduct]);
+    const embed = vi.fn();
+    const searchSimilar = vi.fn();
+
+    const useCase = new StreamChatMessageUseCase({
+      embedding: { embed },
+      knowledgeRetriever: { searchSimilar },
+      userContext: { getUserContext: vi.fn() },
+      catalog: {
+        findByIds: vi.fn().mockResolvedValue([]),
+        findByTextMatch: vi.fn().mockResolvedValue([]),
+        findByFilters,
+        findRecommendations: vi.fn().mockResolvedValue([]),
+      },
+      llmChat: {
+        streamChat: vi.fn().mockImplementation(async function* () {
+          yield "O vinil mais barato em estoque é este:";
+        }),
+      },
+    });
+
+    const events: ChatStreamEvent[] = [];
+    for await (const event of useCase.execute({
+      userId: "user-1",
+      message: "Qual o vinil mais barato?",
+      history: [],
+    })) {
+      events.push(event);
+    }
+
+    expect(findByFilters).toHaveBeenCalledWith({
+      filter: { sortBy: "price_asc" },
+      limit: 4,
+    });
+    expect(embed).not.toHaveBeenCalled();
+    expect(searchSimilar).not.toHaveBeenCalled();
+    const productsEvent = events.find((e) => e.type === "products");
+    expect(productsEvent?.type === "products" && productsEvent.products).toEqual([
+      sampleProduct,
+    ]);
+  });
+
+  it("excludes wishlist and cart items from fallback recommendations and signals fallback in prompt", async () => {
+    const findRecommendations = vi.fn().mockResolvedValue([sampleProduct]);
+    const streamChat = vi.fn().mockImplementation(async function* () {
+      yield "Não temos heavy metal no momento, mas veja estas alternativas:";
+    });
+
+    const useCase = new StreamChatMessageUseCase({
+      embedding: { embed: vi.fn().mockResolvedValue([[0.1, 0.2]]) },
+      knowledgeRetriever: { searchSimilar: vi.fn().mockResolvedValue([]) },
+      userContext: {
+        getUserContext: vi.fn().mockResolvedValue({
+          recentOrders: [],
+          purchasedProductIds: ["prod-owned"],
+          purchasedArtists: [],
+          preferredGenres: [],
+          wishlist: [
+            {
+              productId: "prod-wish",
+              title: "Blonde",
+              artistName: "Frank Ocean",
+              genre: null,
+            },
+          ],
+          cart: [
+            {
+              productId: "prod-cart",
+              title: "SOS",
+              artistName: "SZA",
+              genre: null,
+              quantity: 1,
+              price: "219.90",
+            },
+          ],
+        }),
+      },
+      catalog: {
+        findByIds: vi.fn().mockResolvedValue([]),
+        findByTextMatch: vi.fn().mockResolvedValue([]),
+        findRecommendations,
+      },
+      llmChat: { streamChat },
+    });
+
+    for await (const _event of useCase.execute({
+      userId: "user-1",
+      message: "Me recomenda um vinil de heavy metal",
+      history: [],
+    })) {
+      // consume
+    }
+
+    expect(findRecommendations).toHaveBeenCalledWith(
+      expect.objectContaining({
+        excludeProductIds: ["prod-owned", "prod-wish", "prod-cart"],
+      }),
+    );
+    const llmMessages = streamChat.mock.calls[0]?.[0] as Array<{ content: string }>;
+    expect(llmMessages[0]?.content).toContain("Alternativas em destaque do catálogo");
+  });
 });

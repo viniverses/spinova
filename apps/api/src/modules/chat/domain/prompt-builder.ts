@@ -18,11 +18,25 @@ export interface BuildCuratorMessagesInput {
   helpChunks: RetrievedKnowledgeChunk[];
   recommendedProducts: ChatRecommendedProduct[];
   userContext: ChatUserContext | null;
+  isRecommendationFallback?: boolean;
 }
 
 const MAX_HISTORY_TURNS = 6;
 const MAX_HISTORY_ENTRY_CHARS = 1200;
 const MAX_HISTORY_TOTAL_CHARS = 4500;
+
+const orderDateFormatter = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+const formatOrderDate = (isoDate: string): string | null => {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return null;
+  return orderDateFormatter.format(date);
+};
 
 const truncateHistoryContent = (content: string): string => {
   const trimmed = content.trim();
@@ -45,6 +59,7 @@ const buildHelpContextBlock = (chunks: RetrievedKnowledgeChunk[]): string => {
 
 const buildCatalogContextBlock = (
   recommendedProducts: ChatRecommendedProduct[],
+  isRecommendationFallback = false,
 ): string => {
   if (recommendedProducts.length === 0) {
     return "Nenhum disco específico do catálogo foi recuperado para esta pergunta.";
@@ -66,7 +81,11 @@ const buildCatalogContextBlock = (
       : summary;
   });
 
-  return `Discos em destaque (estes são os ÚNICOS discos que aparecerão nos cards abaixo da sua resposta):\n${lines.join("\n")}`;
+  const heading = isRecommendationFallback
+    ? "Alternativas em destaque do catálogo (NÃO houve correspondência exata com o pedido específico; avise o cliente com transparência e ofereça estes títulos disponíveis como alternativas — estes são os ÚNICOS discos que aparecerão nos cards abaixo da sua resposta):"
+    : "Discos em destaque (estes são os ÚNICOS discos que aparecerão nos cards abaixo da sua resposta):";
+
+  return `${heading}\n${lines.join("\n")}`;
 };
 
 const buildUserContextBlock = (userContext: ChatUserContext): string => {
@@ -77,11 +96,13 @@ const buildUserContextBlock = (userContext: ChatUserContext): string => {
       const items = order.items
         .map((item) => `${item.title} (${item.artistName}, ${item.quantity}x)`)
         .join("; ");
-      return `- Pedido #${order.id.slice(0, 8).toUpperCase()} | Status: ${ORDER_STATUS_PT[order.status]} | Total: ${formatPriceBrl(order.total)} | Itens: ${items}`;
+      const formattedDate = formatOrderDate(order.createdAt);
+      const dateSegment = formattedDate ? ` | Data: ${formattedDate}` : "";
+      return `- Pedido #${order.id.slice(0, 8).toUpperCase()}${dateSegment} | Status: ${ORDER_STATUS_PT[order.status]} | Total: ${formatPriceBrl(order.total)} | Itens: ${items}`;
     });
     parts.push(`Pedidos recentes do cliente:\n${orderLines.join("\n")}`);
   } else {
-    parts.push("O cliente ainda não possui pedidos concluídos na Spinova.");
+    parts.push("O cliente ainda não possui pedidos registrados na Spinova.");
   }
 
   if (userContext.purchasedArtists.length > 0) {
@@ -101,6 +122,16 @@ const buildUserContextBlock = (userContext: ChatUserContext): string => {
       .slice(0, 5)
       .map((item) => `${item.title} (${item.artistName})`);
     parts.push(`Lista de desejos: ${wishlistLines.join(", ")}.`);
+  }
+
+  if (userContext.cart && userContext.cart.length > 0) {
+    const cartLines = userContext.cart
+      .slice(0, 8)
+      .map(
+        (item) =>
+          `${item.title} (${item.artistName}, ${item.quantity}x, ${formatPriceBrl(item.price)})`,
+      );
+    parts.push(`Carrinho atual do cliente: ${cartLines.join("; ")}.`);
   }
 
   return parts.join("\n");
@@ -123,7 +154,10 @@ export const buildCuratorMessages = (
     buildHelpContextBlock(input.helpChunks),
     "",
     "### Catálogo Spinova",
-    buildCatalogContextBlock(input.recommendedProducts),
+    buildCatalogContextBlock(
+      input.recommendedProducts,
+      input.isRecommendationFallback,
+    ),
   ];
 
   if (input.userContext) {

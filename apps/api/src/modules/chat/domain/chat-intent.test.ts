@@ -97,4 +97,39 @@ describe("classifyChatIntent", () => {
       "Me recomenda um vinil de hip-hop\nTem outro?",
     );
   });
+
+  it("extracts structured catalog filters for price, promo, edition, origin, and releases", () => {
+    expect(classifyChatIntent("Qual o vinil mais barato?", []).catalogFilter).toEqual({
+      sortBy: "price_asc",
+    });
+    expect(
+      classifyChatIntent("Quais discos estão em promoção até R$ 200?", []).catalogFilter,
+    ).toEqual({
+      onSale: true,
+      maxPrice: 200,
+    });
+    expect(classifyChatIntent("Tem vinis coloridos em estoque?", []).catalogFilter).toEqual({
+      edition: "colored",
+      inStockOnly: true,
+    });
+    expect(classifyChatIntent("Quais os últimos lançamentos?", []).catalogFilter).toEqual({
+      sortBy: "release_desc",
+    });
+    expect(classifyChatIntent("Discos nacionais", []).catalogFilter).toEqual({
+      isImported: false,
+    });
+    // Does not trigger structured promo/origin filters on payment or special-order policy questions
+    expect(classifyChatIntent("PIX tem 5% de desconto?", []).catalogFilter).toBeNull();
+    expect(
+      classifyChatIntent("Vocês fazem encomenda de discos importados?", []).catalogFilter,
+    ).toBeNull();
+  });
+
+  it("classifies cart queries as cart-only needing user context", () => {
+    const intent = classifyChatIntent("O que tem no meu carrinho?", []);
+    expect(intent.wantsCart).toBe(true);
+    expect(intent.isCartOnly).toBe(true);
+    expect(intent.needsUserContext).toBe(true);
+    expect(intent.skipCatalogSearch).toBe(true);
+  });
 });

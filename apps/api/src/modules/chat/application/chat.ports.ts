@@ -1,4 +1,5 @@
 import type {
+  CatalogStructuredFilter,
   ChatRecommendedProduct,
   ChatUserContext,
   KnowledgeSourceType,
@@ -21,6 +22,7 @@ export interface KnowledgeSearchOptions {
   sourceType: KnowledgeSourceType;
   limit: number;
   minSimilarity?: number;
+  maxPerSource?: number;
 }
 
 export interface KnowledgeRetrieverPort {
@@ -40,11 +42,20 @@ export interface FindRecommendationsInput {
   limit: number;
 }
 
+export interface FindByFiltersInput {
+  filter: CatalogStructuredFilter;
+  excludeProductIds?: string[];
+  limit: number;
+}
+
 export interface ChatCatalogPort {
   findByIds(productIds: string[]): Promise<ChatRecommendedProduct[]>;
   findByTextMatch(
     query: string,
     limit: number,
+  ): Promise<ChatRecommendedProduct[]>;
+  findByFilters?(
+    input: FindByFiltersInput,
   ): Promise<ChatRecommendedProduct[]>;
   findRecommendations(
     input: FindRecommendationsInput,

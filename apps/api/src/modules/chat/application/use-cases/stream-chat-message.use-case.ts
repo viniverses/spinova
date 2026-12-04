@@ -34,6 +34,7 @@ export interface StreamChatMessageDependencies {
 
 const HELP_MIN_SIMILARITY = 0.45;
 const HELP_HIGH_CONFIDENCE_SIMILARITY = 0.65;
+const HELP_MAX_CHUNKS_PER_TOPIC = 2;
 const PRODUCT_MIN_SIMILARITY = 0.55;
 const HELP_DOMINANCE_MARGIN = 0.03;
 const MAX_RECOMMENDED_PRODUCTS = 4;
@@ -44,6 +45,7 @@ const EMPTY_USER_CONTEXT: ChatUserContext = {
   purchasedArtists: [],
   preferredGenres: [],
   wishlist: [],
+  cart: [],
 };
 
 const buildEmbeddingQuery = (
@@ -121,7 +123,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       },
     };
 
-    const [userContext, lexicalMatches] = await Promise.all([
+    const [userContext, lexicalMatches, filteredMatches] = await Promise.all([
       intent.needsUserContext
         ? this.deps.userContext.getUserContext(input.userId).catch((error) => {
             console.warn("[chat] Failed to load user context", error);
@@ -136,16 +138,32 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
               console.warn("[chat] Failed to run lexical catalog match", error);
               return [];
             }),
+      intent.catalogFilter && this.deps.catalog.findByFilters
+        ? this.deps.catalog
+            .findByFilters({
+              filter: intent.catalogFilter,
+              limit: MAX_RECOMMENDED_PRODUCTS,
+            })
+            .catch((error) => {
+              console.warn(
+                "[chat] Failed to run structured catalog filter",
+                error,
+              );
+              return [];
+            })
+        : Promise.resolve([]),
     ]);
 
     if (signal?.aborted) return;
 
     const useTasteProfile =
       intent.wantsRecommendations &&
-      (intent.isPersonalizedRec || lexicalMatches.length === 0);
+      (intent.isPersonalizedRec ||
+        (lexicalMatches.length === 0 && filteredMatches.length === 0));
 
     const skipProductVector =
       intent.skipCatalogSearch ||
+      filteredMatches.length > 0 ||
       (!intent.wantsRecommendations && lexicalMatches.length > 0);
     const needsVectorSearch = !intent.skipHelp || !skipProductVector;
 
@@ -200,20 +218,27 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
             ? "Pedidos recentes verificados"
             : intent.wantsWishlist
               ? "Lista de desejos consultada"
-              : "Histórico de compras analisado",
+              : intent.wantsCart
+                ? "Carrinho consultado"
+                : "Histórico de compras analisado",
           status: "complete",
         },
       };
     }
 
-    const recommendedProducts = await this.resolveRecommendedProducts({
+    const {
+      products: recommendedProducts,
+      isRecommendationFallback,
+    } = await this.resolveRecommendedProducts({
       lexicalMatches,
+      filteredMatches,
       productChunks,
       userContext,
       wantsRecommendations: intent.wantsRecommendations,
       wantsPolicy: intent.wantsPolicy,
       isOrderOnly: intent.isOrderOnly,
       isWishlistOnly: intent.isWishlistOnly,
+      isCartOnly: intent.isCartOnly,
       useTasteProfile,
     });
 
@@ -256,6 +281,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       userContext,
       signal,
       { startedAt, embedMs, retrievalMs },
+      isRecommendationFallback,
     );
   }
 
@@ -266,6 +292,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
     userContext: ChatUserContext | null,
     signal: AbortSignal | undefined,
     timing: { startedAt: number; embedMs: number; retrievalMs: number },
+    isRecommendationFallback = false,
   ): AsyncGenerator<ChatStreamEvent, void, unknown> {
     const llmMessages = buildCuratorMessages({
       message: input.message,
@@ -273,6 +300,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       helpChunks,
       recommendedProducts,
       userContext,
+      isRecommendationFallback,
     });
 
     const llmStartedAt = Date.now();
@@ -334,6 +362,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
               sourceType: "help_topic",
               limit: 5,
               minSimilarity: HELP_MIN_SIMILARITY,
+              maxPerSource: HELP_MAX_CHUNKS_PER_TOPIC,
             })
             .catch((error) => {
               console.warn(
@@ -384,43 +413,83 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
 
   private async resolveRecommendedProducts(input: {
     lexicalMatches: ChatRecommendedProduct[];
+    filteredMatches: ChatRecommendedProduct[];
     productChunks: RetrievedKnowledgeChunk[];
     userContext: ChatUserContext | null;
     wantsRecommendations: boolean;
     wantsPolicy: boolean;
     isOrderOnly: boolean;
     isWishlistOnly: boolean;
+    isCartOnly: boolean;
     useTasteProfile: boolean;
-  }): Promise<ChatRecommendedProduct[]> {
+  }): Promise<{
+    products: ChatRecommendedProduct[];
+    isRecommendationFallback: boolean;
+  }> {
     const {
       lexicalMatches,
+      filteredMatches,
       productChunks,
       userContext,
       wantsRecommendations,
       wantsPolicy,
       isOrderOnly,
       isWishlistOnly,
+      isCartOnly,
       useTasteProfile,
     } = input;
 
-    if (isOrderOnly) return [];
+    if (isOrderOnly) {
+      return { products: [], isRecommendationFallback: false };
+    }
 
     if (isWishlistOnly) {
       const wishlistIds = (userContext?.wishlist ?? [])
         .map((item) => item.productId)
         .slice(0, MAX_RECOMMENDED_PRODUCTS);
-      if (wishlistIds.length === 0) return [];
-      return this.deps.catalog.findByIds(wishlistIds).catch((error) => {
-        console.warn("[chat] Failed to hydrate wishlist products", error);
-        return [];
-      });
+      if (wishlistIds.length === 0) {
+        return { products: [], isRecommendationFallback: false };
+      }
+      const products = await this.deps.catalog
+        .findByIds(wishlistIds)
+        .catch((error) => {
+          console.warn("[chat] Failed to hydrate wishlist products", error);
+          return [];
+        });
+      return { products, isRecommendationFallback: false };
+    }
+
+    if (isCartOnly) {
+      const cartIds = (userContext?.cart ?? [])
+        .map((item) => item.productId)
+        .slice(0, MAX_RECOMMENDED_PRODUCTS);
+      if (cartIds.length === 0) {
+        return { products: [], isRecommendationFallback: false };
+      }
+      const products = await this.deps.catalog
+        .findByIds(cartIds)
+        .catch((error) => {
+          console.warn("[chat] Failed to hydrate cart products", error);
+          return [];
+        });
+      return { products, isRecommendationFallback: false };
+    }
+
+    if (!wantsRecommendations && filteredMatches.length > 0) {
+      return {
+        products: filteredMatches.slice(0, MAX_RECOMMENDED_PRODUCTS),
+        isRecommendationFallback: false,
+      };
     }
 
     if (!wantsRecommendations && lexicalMatches.length > 0) {
-      return lexicalMatches.slice(
-        0,
-        wantsPolicy ? 1 : MAX_RECOMMENDED_PRODUCTS,
-      );
+      return {
+        products: lexicalMatches.slice(
+          0,
+          wantsPolicy ? 1 : MAX_RECOMMENDED_PRODUCTS,
+        ),
+        isRecommendationFallback: false,
+      };
     }
 
     const effectiveContext = userContext ?? EMPTY_USER_CONTEXT;
@@ -428,7 +497,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
     const seenIds = new Set<string>();
     const combined: ChatRecommendedProduct[] = [];
 
-    for (const product of lexicalMatches) {
+    for (const product of [...filteredMatches, ...lexicalMatches]) {
       if (seenIds.has(product.id)) continue;
       if (wantsRecommendations && owned.has(product.id)) continue;
       seenIds.add(product.id);
@@ -466,6 +535,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
     }
 
     let recommended = combined.slice(0, MAX_RECOMMENDED_PRODUCTS);
+    let isRecommendationFallback = false;
 
     if (
       wantsRecommendations &&
@@ -475,6 +545,8 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       const excludeProductIds = [
         ...new Set([
           ...effectiveContext.purchasedProductIds,
+          ...effectiveContext.wishlist.map((item) => item.productId),
+          ...(effectiveContext.cart ?? []).map((item) => item.productId),
           ...recommended.map((p) => p.id),
         ]),
       ];
@@ -492,9 +564,20 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
           return [];
         });
 
-      recommended = [...recommended, ...extra].slice(0, MAX_RECOMMENDED_PRODUCTS);
+      if (
+        combined.length === 0 &&
+        extra.length > 0 &&
+        !(useTasteProfile && effectiveContext.preferredGenres.length > 0)
+      ) {
+        isRecommendationFallback = true;
+      }
+
+      recommended = [...recommended, ...extra].slice(
+        0,
+        MAX_RECOMMENDED_PRODUCTS,
+      );
     }
 
-    return recommended;
+    return { products: recommended, isRecommendationFallback };
   }
 }

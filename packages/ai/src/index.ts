@@ -22,5 +22,6 @@ export const createOllamaClient = (
     embedModel: env.OLLAMA_EMBED_MODEL,
     timeoutMs: env.OLLAMA_TIMEOUT_MS,
     embedTimeoutMs: env.OLLAMA_EMBED_TIMEOUT_MS,
+    numCtx: env.OLLAMA_NUM_CTX,
     ...overrides,
   });

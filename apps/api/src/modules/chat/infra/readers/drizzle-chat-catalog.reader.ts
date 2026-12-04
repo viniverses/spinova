@@ -1,17 +1,25 @@
 import {
   albums,
   artists,
+  categories,
   db,
+  featuredItems,
+  productCategories,
   productImages,
+  productTags,
   products,
 } from "@spinova/database";
 import {
   and,
+  asc,
   desc,
   eq,
   gt,
+  gte,
   ilike,
   inArray,
+  isNotNull,
+  lte,
   notInArray,
   or,
   sql,
@@ -26,6 +34,7 @@ import {
 } from "../../../../database/read-models/product-catalog.read-model.ts";
 import type {
   ChatCatalogPort,
+  FindByFiltersInput,
   FindRecommendationsInput,
 } from "../../application/chat.ports.ts";
 import type { ChatRecommendedProduct } from "../../domain/chat.types.ts";
@@ -137,16 +146,41 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
         albumConditions.push(genreCondition);
       }
 
-      const matchedAlbumIds = sql`(
-        SELECT ${albums.id}
-        FROM ${albums}
-        WHERE ${or(...albumConditions)}
-        UNION
-        SELECT ${albums.id}
-        FROM ${albums}
-        INNER JOIN ${artists} ON ${albums.artistId} = ${artists.id}
-        WHERE ${or(...artistConditions)}
-      )`;
+      const matchedAlbumIds =
+        genreTerms.length > 0
+          ? sql`(
+              SELECT ${albums.id}
+              FROM ${albums}
+              WHERE ${or(...albumConditions)}
+              UNION
+              SELECT ${albums.id}
+              FROM ${albums}
+              INNER JOIN ${artists} ON ${albums.artistId} = ${artists.id}
+              WHERE ${or(...artistConditions)}
+              UNION
+              SELECT ${albums.id}
+              FROM ${albums}
+              INNER JOIN ${products} ON ${products.albumId} = ${albums.id}
+              INNER JOIN ${productTags} ON ${productTags.productId} = ${products.id}
+              WHERE ${inArray(sql`lower(${productTags.tag})`, genreTerms)}
+              UNION
+              SELECT ${albums.id}
+              FROM ${albums}
+              INNER JOIN ${products} ON ${products.albumId} = ${albums.id}
+              INNER JOIN ${productCategories} ON ${productCategories.productId} = ${products.id}
+              INNER JOIN ${categories} ON ${categories.id} = ${productCategories.categoryId}
+              WHERE ${inArray(sql`lower(${categories.name})`, genreTerms)}
+            )`
+          : sql`(
+              SELECT ${albums.id}
+              FROM ${albums}
+              WHERE ${or(...albumConditions)}
+              UNION
+              SELECT ${albums.id}
+              FROM ${albums}
+              INNER JOIN ${artists} ON ${albums.artistId} = ${artists.id}
+              WHERE ${or(...artistConditions)}
+            )`;
 
       const titlePhraseMatch = buildExactTermCondition(albums.title, phrase);
       const artistPhraseMatch = buildExactTermCondition(artists.name, phrase);
@@ -155,6 +189,19 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
       const genreBonus = genreCondition
         ? sql`(CASE WHEN ${genreCondition} THEN 1.5 ELSE 0 END)`
         : sql`0`;
+      const tagCategoryBonus =
+        genreTerms.length > 0
+          ? sql`(CASE WHEN EXISTS (
+              SELECT 1 FROM ${productTags}
+              WHERE ${productTags.productId} = ${products.id}
+                AND ${inArray(sql`lower(${productTags.tag})`, genreTerms)}
+            ) OR EXISTS (
+              SELECT 1 FROM ${productCategories}
+              INNER JOIN ${categories} ON ${categories.id} = ${productCategories.categoryId}
+              WHERE ${productCategories.productId} = ${products.id}
+                AND ${inArray(sql`lower(${categories.name})`, genreTerms)}
+            ) THEN 1.5 ELSE 0 END)`
+          : sql`0`;
 
       const matchScore = sql<number>`(
         (CASE WHEN ${titlePhraseMatch} THEN 4.0 ELSE 0 END)
@@ -162,6 +209,7 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
         + (CASE WHEN ${artistPhraseMatch} THEN 3.0 ELSE 0 END)
         + (${artistSimilarity} * 2.0)
         + ${genreBonus}
+        + ${tagCategoryBonus}
       )`;
       const inStockRank = sql`CASE WHEN ${products.stockQuantity} > 0 THEN 1 ELSE 0 END`;
 
@@ -186,6 +234,75 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
     }
   }
 
+  async findByFilters(
+    input: FindByFiltersInput,
+  ): Promise<ChatRecommendedProduct[]> {
+    if (input.limit <= 0) return [];
+
+    try {
+      const { filter, excludeProductIds = [] } = input;
+      const conditions: SQL[] = [];
+
+      if (filter.inStockOnly !== false) {
+        conditions.push(gt(products.stockQuantity, 0));
+      }
+
+      if (excludeProductIds.length > 0) {
+        conditions.push(notInArray(products.id, excludeProductIds));
+      }
+
+      if (filter.onSale) {
+        conditions.push(isNotNull(products.compareAtPrice));
+        conditions.push(gt(products.compareAtPrice, products.price));
+      }
+
+      if (filter.edition) {
+        conditions.push(eq(products.edition, filter.edition));
+      }
+
+      if (filter.format) {
+        conditions.push(eq(products.format, filter.format));
+      }
+
+      if (filter.isImported !== undefined) {
+        conditions.push(eq(products.isImported, filter.isImported));
+      }
+
+      if (filter.maxPrice !== undefined) {
+        conditions.push(
+          lte(sql`CAST(${products.price} AS numeric)`, filter.maxPrice),
+        );
+      }
+
+      if (filter.minPrice !== undefined) {
+        conditions.push(
+          gte(sql`CAST(${products.price} AS numeric)`, filter.minPrice),
+        );
+      }
+
+      const orderClauses =
+        filter.sortBy === "price_asc"
+          ? [asc(products.price), desc(products.stockQuantity)]
+          : filter.sortBy === "price_desc"
+            ? [desc(products.price), desc(products.stockQuantity)]
+            : filter.sortBy === "release_desc"
+              ? [
+                  sql`${albums.releaseDate} DESC NULLS LAST`,
+                  desc(products.createdAt),
+                ]
+              : [desc(products.createdAt), desc(products.stockQuantity)];
+
+      const rows = await selectCatalogProducts()
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
+        .orderBy(...orderClauses)
+        .limit(input.limit);
+
+      return rows.map(mapRow);
+    } catch (error) {
+      throw new RepositoryError("findByFilters", "products", error);
+    }
+  }
+
   async findRecommendations(
     input: FindRecommendationsInput,
   ): Promise<ChatRecommendedProduct[]> {
@@ -194,10 +311,42 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
     try {
       const collected: ChatRecommendedProduct[] = [];
       const seenIds = new Set<string>(input.excludeProductIds);
+      const seenArtists = new Set<string>();
+
+      const pushDiverse = (
+        rows: Array<
+          Parameters<typeof mapProductCatalogItem>[0] & {
+            description: string | null;
+          }
+        >,
+      ) => {
+        const deferred: ChatRecommendedProduct[] = [];
+
+        for (const row of rows) {
+          if (collected.length >= input.limit) break;
+          if (seenIds.has(row.id)) continue;
+          const mapped = mapRow(row);
+          if (seenArtists.has(mapped.artist.id)) {
+            deferred.push(mapped);
+            continue;
+          }
+          seenIds.add(mapped.id);
+          seenArtists.add(mapped.artist.id);
+          collected.push(mapped);
+        }
+
+        for (const item of deferred) {
+          if (collected.length >= input.limit) break;
+          if (seenIds.has(item.id)) continue;
+          seenIds.add(item.id);
+          collected.push(item);
+        }
+      };
 
       const queryInStock = async (
-        extraCondition: ReturnType<typeof inArray> | undefined,
-        limit: number,
+        extraCondition: SQL | undefined,
+        orderClauses: SQL[],
+        fetchLimit: number,
       ) => {
         const excludeAll = [...seenIds];
         const conditions = [
@@ -210,25 +359,47 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
 
         const rows = await selectCatalogProducts()
           .where(and(...conditions))
-          .orderBy(desc(products.createdAt))
-          .limit(limit);
+          .orderBy(...orderClauses)
+          .limit(fetchLimit);
 
-        for (const row of rows) {
-          if (seenIds.has(row.id)) continue;
-          seenIds.add(row.id);
-          collected.push(mapRow(row));
-        }
+        pushDiverse(rows);
       };
 
       if (input.preferredGenres.length > 0) {
         await queryInStock(
           inArray(albums.genre, input.preferredGenres),
-          input.limit,
+          [sql`${albums.releaseDate} DESC NULLS LAST`, desc(products.createdAt)],
+          input.limit * 2,
         );
       }
 
       if (collected.length < input.limit) {
-        await queryInStock(undefined, input.limit - collected.length);
+        const excludeAll = [...seenIds];
+        const featuredConditions = [
+          gt(products.stockQuantity, 0),
+          ...(excludeAll.length > 0
+            ? [notInArray(products.id, excludeAll)]
+            : []),
+        ];
+        const featuredRows = await selectCatalogProducts()
+          .innerJoin(featuredItems, eq(featuredItems.productId, products.id))
+          .where(and(...featuredConditions))
+          .orderBy(asc(featuredItems.position))
+          .limit((input.limit - collected.length) * 2);
+
+        pushDiverse(featuredRows);
+      }
+
+      if (collected.length < input.limit) {
+        await queryInStock(
+          undefined,
+          [
+            sql`${albums.releaseDate} DESC NULLS LAST`,
+            desc(products.stockQuantity),
+            desc(products.createdAt),
+          ],
+          (input.limit - collected.length) * 3,
+        );
       }
 
       return collected.slice(0, input.limit);

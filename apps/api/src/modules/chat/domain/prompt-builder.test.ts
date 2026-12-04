@@ -151,4 +151,66 @@ describe("buildCuratorMessages", () => {
     expect(messages[messages.length - 1]?.content).toContain("Pedidos recentes");
     expect(messages[messages.length - 1]?.content).toContain("Lista de desejos");
   });
+
+  it("includes formatted order dates, cart items, and fallback transparency banner", () => {
+    const messages = buildCuratorMessages({
+      message: "Me recomenda um vinil de heavy metal",
+      history: [],
+      helpChunks: [],
+      recommendedProducts: [
+        {
+          id: "prod-1",
+          title: "Kind of Blue",
+          artist: { id: "art-1", name: "Miles Davis", slug: "miles-davis" },
+          price: "249.90",
+          compareAtPrice: null,
+          edition: "deluxe",
+          format: "vinyl",
+          inStock: true,
+          isImported: true,
+          genre: "Jazz",
+          image: null,
+        },
+      ],
+      userContext: {
+        recentOrders: [
+          {
+            id: "12345678-abcd-efgh-ijkl-123456789012",
+            status: "shipped",
+            total: "299.90",
+            createdAt: "2026-11-20T15:30:00.000Z",
+            items: [
+              {
+                productId: "prod-old",
+                title: "Blonde",
+                artistName: "Frank Ocean",
+                genre: "R&B",
+                quantity: 1,
+              },
+            ],
+          },
+        ],
+        purchasedProductIds: ["prod-old"],
+        purchasedArtists: ["Frank Ocean"],
+        preferredGenres: ["R&B"],
+        wishlist: [],
+        cart: [
+          {
+            productId: "prod-cart",
+            title: "SOS",
+            artistName: "SZA",
+            genre: "R&B",
+            quantity: 2,
+            price: "219.90",
+          },
+        ],
+      },
+      isRecommendationFallback: true,
+    });
+
+    const systemPrompt = messages[0]?.content ?? "";
+    expect(systemPrompt).toContain("Alternativas em destaque do catálogo");
+    expect(systemPrompt).toContain("Data: 20/11/2026");
+    expect(systemPrompt).toContain("Carrinho atual do cliente: SOS (SZA, 2x, R$ 219,90).");
+  });
 });
