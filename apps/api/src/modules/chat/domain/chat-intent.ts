@@ -1,4 +1,8 @@
+import { extractAssistantEntities } from "./assistant-entities.ts";
+import { normalizeChatText } from "./chat-text.ts";
 import type { ChatHistoryMessage } from "./chat.types.ts";
+
+export { normalizeChatText } from "./chat-text.ts";
 
 const FOLLOW_UP_MAX_LENGTH = 60;
 const SMALL_TALK_MAX_LENGTH = 50;
@@ -14,10 +18,15 @@ const PERSONALIZED_REC_RE =
   /\b(meu historico|minhas compras|minha colecao|meu perfil|meu gosto|minha lista|minha wishlist|para mim|pra mim|baseado no meu|com base no meu)\b/;
 const POLICY_QUERY_RE =
   /\b(troc\w*|devolu\w*|estorn\w*|arrependimento|defeit\w*|empenad\w*|amassad\w*|lacre|pix|boleto|parcel\w*|cartao|pagamento\w*|frete|sedex|pac|entreg\w*|prazo|postagem|embalagem|fora da capa|pre.?venda\w*|garantia|lgpd|segur\w*|privacidade|ssl|criptograf\w*|autentic\w*|cuidar|armazenar|180g|gramatura|heavyweight|picture disc|remaster\w*|suporte|atendimento|encomend\w*|rastreio|rastreamento)\b/;
-const SMALL_TALK_SEGMENT_RE =
-  /^(oi|ola|opa|e ai|eai|bom dia|boa tarde|boa noite|tudo bem|td bem|tudo certo|muito obrigad[oa]|obrigad[oa]|valeu|vlw|brigado|tchau|ate mais|ate logo|ok|blz|beleza)$/;
+const SMALL_TALK_PHRASE_SOURCE =
+  "(?:muito obrigad[oa]|obrigad[oa]|bom dia|boa tarde|boa noite|tudo bem|td bem|tudo bom|td bom|tudo certo|td certo|ate mais|ate logo|e ai|eai|oi|ola|opa|valeu|vlw|brigado|obg|tchau|ok|blz|beleza)";
+const SMALL_TALK_SEGMENT_RE = new RegExp(
+  `^${SMALL_TALK_PHRASE_SOURCE}(?:\\s+${SMALL_TALK_PHRASE_SOURCE})*$`,
+);
 const FOLLOW_UP_RE =
-  /^(e |mas |ou |e se |tambem |mais |outro |outra |outros |outras |tem outro|tem mais|tem colorido|tem nacional|tem importado|esse |essa |esses |essas |dele |dela |disso |sobre isso|qual o prazo|qual o preco|quanto custa|quanto ta|tem em estoque|pode parcelar)/;
+  /^(e |mas |ou |e se |tambem |mais |outro\b|outra\b|outros\b|outras\b|tem outro|tem mais|tem colorido|tem nacional|tem importado|tem disponivel|ta disponivel|esta disponivel|esse |essa |esses |essas |este |esta |estes |estas |ele |ela |eles |elas |dele |dela |nele |nela |disso |nisso |sobre isso|qual o prazo|qual o preco|qual o valor|quanto custa|quanto ta|tem em estoque|pode parcelar)/;
+const MORE_OPTIONS_FOLLOW_UP_RE =
+  /^(mais |outro\b|outra\b|outros\b|outras\b|tem outro|tem mais)/;
 
 export interface ChatIntent {
   trimmedMessage: string;
@@ -36,12 +45,6 @@ export interface ChatIntent {
   effectiveQuery: string;
 }
 
-export const normalizeChatText = (text: string): string =>
-  text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-
 export const isSmallTalkMessage = (normalizedMessage: string): boolean => {
   if (
     normalizedMessage.length === 0 ||
@@ -52,12 +55,37 @@ export const isSmallTalkMessage = (normalizedMessage: string): boolean => {
 
   const segments = normalizedMessage
     .split(/[,!?.]+/)
-    .map((segment) => segment.trim())
+    .map((segment) => segment.replace(/\s+/g, " ").trim())
     .filter((segment) => segment.length > 0);
 
   return (
     segments.length > 0 &&
     segments.every((segment) => SMALL_TALK_SEGMENT_RE.test(segment))
+  );
+};
+
+const findLastMessageIndex = (
+  history: ChatHistoryMessage[],
+  role: ChatHistoryMessage["role"],
+): number => {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i]!.role === role && history[i]!.content.trim().length > 0) {
+      return i;
+    }
+  }
+  return -1;
+};
+
+const isRecommendationPrompt = (normalizedMessage: string): boolean => {
+  const wantsOrders = ORDER_QUERY_RE.test(normalizedMessage);
+  const wantsWishlist = WISHLIST_QUERY_RE.test(normalizedMessage);
+  const wantsPolicy = POLICY_QUERY_RE.test(normalizedMessage);
+  const isPersonalizedRec = PERSONALIZED_REC_RE.test(normalizedMessage);
+
+  return (
+    RECOMMEND_QUERY_RE.test(normalizedMessage) ||
+    (TIPS_QUERY_RE.test(normalizedMessage) && !wantsPolicy) ||
+    (isPersonalizedRec && !wantsOrders && !wantsWishlist && !wantsPolicy)
   );
 };
 
@@ -67,18 +95,42 @@ export const resolveFollowUpQuery = (
   history: ChatHistoryMessage[],
 ): string => {
   if (
-    message.length < FOLLOW_UP_MAX_LENGTH &&
-    FOLLOW_UP_RE.test(normalizedMessage)
+    message.length >= FOLLOW_UP_MAX_LENGTH ||
+    !FOLLOW_UP_RE.test(normalizedMessage)
   ) {
-    const previousUserMsg = [...history]
-      .reverse()
-      .find((entry) => entry.role === "user" && entry.content.trim().length > 0);
-    if (previousUserMsg) {
-      return `${previousUserMsg.content.trim()}\n${message}`;
+    return message;
+  }
+
+  const lastUserIndex = findLastMessageIndex(history, "user");
+  const lastAssistantIndex = findLastMessageIndex(history, "assistant");
+  const previousUserMsg =
+    lastUserIndex >= 0 ? history[lastUserIndex]!.content.trim() : null;
+  const previousAssistantMsg =
+    lastAssistantIndex > lastUserIndex
+      ? history[lastAssistantIndex]!.content.trim()
+      : null;
+
+  const wantsMoreOptions = MORE_OPTIONS_FOLLOW_UP_RE.test(normalizedMessage);
+
+  if (previousAssistantMsg && !wantsMoreOptions) {
+    const assistantEntities = extractAssistantEntities(previousAssistantMsg);
+    if (assistantEntities.length > 0) {
+      const hasFullPair = assistantEntities.some((entity) =>
+        entity.includes(" — "),
+      );
+      const prevUserIsGenericRec =
+        previousUserMsg !== null &&
+        isRecommendationPrompt(normalizeChatText(previousUserMsg));
+
+      if (previousUserMsg && !prevUserIsGenericRec && !hasFullPair) {
+        return `${previousUserMsg}\n${assistantEntities.join("\n")}\n${message}`;
+      }
+
+      return `${assistantEntities.join("\n")}\n${message}`;
     }
   }
 
-  return message;
+  return previousUserMsg ? `${previousUserMsg}\n${message}` : message;
 };
 
 export const classifyChatIntent = (

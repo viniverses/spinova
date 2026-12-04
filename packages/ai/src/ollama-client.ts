@@ -46,11 +46,14 @@ export interface OllamaClientConfig {
   model: string;
   embedModel: string;
   timeoutMs: number;
+  embedTimeoutMs?: number;
   temperature?: number;
   numPredict?: number;
   numCtx?: number;
   fetchImpl?: typeof fetch;
 }
+
+const DEFAULT_EMBED_TIMEOUT_MS = 10_000;
 
 interface OllamaChatChunk {
   message?: { content?: string };
@@ -142,6 +145,7 @@ export class OllamaClient implements AiChatProvider, AiEmbeddingProvider {
   private readonly model: string;
   private readonly embedModel: string;
   private readonly timeoutMs: number;
+  private readonly embedTimeoutMs: number;
   private readonly temperature: number;
   private readonly numPredict: number;
   private readonly numCtx: number;
@@ -152,6 +156,9 @@ export class OllamaClient implements AiChatProvider, AiEmbeddingProvider {
     this.model = config.model;
     this.embedModel = config.embedModel;
     this.timeoutMs = config.timeoutMs;
+    this.embedTimeoutMs =
+      config.embedTimeoutMs ??
+      Math.min(config.timeoutMs, DEFAULT_EMBED_TIMEOUT_MS);
     this.temperature = config.temperature ?? 0.2;
     this.numPredict = config.numPredict ?? 650;
     this.numCtx = config.numCtx ?? 4096;
@@ -196,7 +203,7 @@ export class OllamaClient implements AiChatProvider, AiEmbeddingProvider {
   async embed(texts: string[], signal?: AbortSignal): Promise<number[][]> {
     if (texts.length === 0) return [];
 
-    const timeout = AbortSignal.timeout(this.timeoutMs);
+    const timeout = AbortSignal.timeout(this.embedTimeoutMs);
     const reqSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const response = await this.request(
       "/api/embed",

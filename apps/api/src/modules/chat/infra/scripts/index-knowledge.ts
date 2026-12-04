@@ -176,7 +176,9 @@ const buildProductChunks = async (): Promise<ChunkDraft[]> => {
 
 const run = async () => {
   const forceReindex = process.argv.includes("--force");
-  const ollama = createOllamaClient();
+  const ollama = createOllamaClient({
+    embedTimeoutMs: Math.max(env.OLLAMA_EMBED_TIMEOUT_MS, env.OLLAMA_TIMEOUT_MS),
+  });
 
   console.log(
     `[rag:index] Connecting to Ollama at ${env.OLLAMA_BASE_URL} (embed model: ${env.OLLAMA_EMBED_MODEL}${forceReindex ? ", --force" : ""})`,

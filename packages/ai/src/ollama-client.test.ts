@@ -281,4 +281,32 @@ describe("OllamaClient", () => {
       code: "TIMEOUT",
     });
   });
+
+  it("uses embedTimeoutMs independently of timeoutMs for /api/embed", async () => {
+    const fetchMock = vi.fn().mockImplementation(
+      (_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(
+              init.signal?.reason ??
+                new DOMException("Timed out", "TimeoutError"),
+            );
+          });
+        }),
+    );
+
+    const client = new OllamaClient({
+      baseUrl: "http://localhost:11434",
+      model: "qwen2.5:7b",
+      embedModel: "nomic-embed-text",
+      timeoutMs: 5000,
+      embedTimeoutMs: 30,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    await expect(client.embed(["teste"])).rejects.toMatchObject({
+      name: "AiProviderError",
+      code: "TIMEOUT",
+    });
+  });
 });

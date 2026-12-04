@@ -3,13 +3,19 @@ import { describe, expect, it } from "vitest";
 import { classifyChatIntent } from "./chat-intent.ts";
 
 describe("classifyChatIntent", () => {
-  it("detects short and multi-phrase small talk", () => {
+  it("detects short and multi-phrase small talk with or without punctuation", () => {
     expect(classifyChatIntent("Oi!", []).isSmallTalk).toBe(true);
     expect(classifyChatIntent("Olá, tudo bem?", []).isSmallTalk).toBe(true);
+    expect(classifyChatIntent("oi tudo bem", []).isSmallTalk).toBe(true);
+    expect(classifyChatIntent("ola bom dia", []).isSmallTalk).toBe(true);
+    expect(classifyChatIntent("E ai tudo certo?", []).isSmallTalk).toBe(true);
+    expect(classifyChatIntent("Oi bom dia tudo bem", []).isSmallTalk).toBe(true);
+    expect(classifyChatIntent("valeu muito obrigado", []).isSmallTalk).toBe(true);
     expect(classifyChatIntent("Muito obrigado!", []).isSmallTalk).toBe(true);
     expect(classifyChatIntent("Oi, qual o prazo de entrega?", []).isSmallTalk).toBe(
       false,
     );
+    expect(classifyChatIntent("oi quero um vinil", []).isSmallTalk).toBe(false);
   });
 
   it("classifies order history as order-only without triggering recommendations", () => {
@@ -46,13 +52,49 @@ describe("classifyChatIntent", () => {
     expect(intent.wantsPolicy).toBe(true);
   });
 
-  it("enriches short follow-ups with previous user turn", () => {
+  it("enriches short follow-ups with previous user turn when assistant mentioned no entities", () => {
     const intent = classifyChatIntent("Quanto custa?", [
       { role: "user", content: "Vocês têm LP1 da FKA twigs?" },
       { role: "assistant", content: "Temos sim!" },
     ]);
     expect(intent.effectiveQuery).toBe(
       "Vocês têm LP1 da FKA twigs?\nQuanto custa?",
+    );
+  });
+
+  it("resolves follow-ups using titles mentioned by the assistant instead of repeating generic recommendation prompts", () => {
+    const history = [
+      { role: "user" as const, content: "Me recomenda um vinil" },
+      {
+        role: "assistant" as const,
+        content:
+          "Separei para você:\n- **Flower Boy** — Tyler, The Creator: edição colorida com produção impecável.",
+      },
+    ];
+
+    const priceIntent = classifyChatIntent("Quanto custa?", history);
+    expect(priceIntent.wantsRecommendations).toBe(false);
+    expect(priceIntent.effectiveQuery).toBe(
+      "Flower Boy — Tyler, The Creator\nQuanto custa?",
+    );
+
+    const originIntent = classifyChatIntent("Esse é importado?", history);
+    expect(originIntent.wantsRecommendations).toBe(false);
+    expect(originIntent.effectiveQuery).toBe(
+      "Flower Boy — Tyler, The Creator\nEsse é importado?",
+    );
+  });
+
+  it("keeps previous user topic when follow-up asks for other/more recommendations", () => {
+    const intent = classifyChatIntent("Tem outro?", [
+      { role: "user", content: "Me recomenda um vinil de hip-hop" },
+      {
+        role: "assistant",
+        content: "- **Flower Boy** — Tyler, The Creator: clássico moderno.",
+      },
+    ]);
+    expect(intent.effectiveQuery).toBe(
+      "Me recomenda um vinil de hip-hop\nTem outro?",
     );
   });
 });

@@ -248,7 +248,13 @@ describe("StreamChatMessageUseCase", () => {
       },
     });
 
-    for (const greeting of ["Oi!", "Oi, tudo bem?", "Muito obrigado!"]) {
+    for (const greeting of [
+      "Oi!",
+      "Oi, tudo bem?",
+      "oi tudo bem",
+      "ola bom dia",
+      "Muito obrigado!",
+    ]) {
       const events: ChatStreamEvent[] = [];
       for await (const event of useCase.execute({
         userId: "user-1",
@@ -878,5 +884,165 @@ describe("StreamChatMessageUseCase", () => {
     } finally {
       warnSpy.mockRestore();
     }
+  });
+
+  it("degrades gracefully when embedding generation fails", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const searchSimilar = vi.fn();
+    try {
+      const useCase = new StreamChatMessageUseCase({
+        embedding: {
+          embed: vi
+            .fn()
+            .mockRejectedValue(
+              new ChatServiceUnavailableError(
+                "O assistente demorou demais para responder. Tente novamente em instantes.",
+              ),
+            ),
+        },
+        knowledgeRetriever: { searchSimilar },
+        userContext: {
+          getUserContext: vi.fn().mockResolvedValue(sampleUserContext),
+        },
+        catalog: {
+          findByIds: vi.fn().mockResolvedValue([]),
+          findByTextMatch: vi.fn().mockResolvedValue([]),
+          findRecommendations: vi.fn().mockResolvedValue([sampleProduct]),
+        },
+        llmChat: {
+          streamChat: vi.fn().mockImplementation(async function* () {
+            yield "Separei **Rumours** para você!";
+          }),
+        },
+      });
+
+      const events: ChatStreamEvent[] = [];
+      for await (const event of useCase.execute({
+        userId: "user-1",
+        message: "Me recomenda um disco de rock clássico",
+        history: [],
+      })) {
+        events.push(event);
+      }
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[chat] Failed to embed query; continuing without vector retrieval",
+        expect.any(ChatServiceUnavailableError),
+      );
+      expect(searchSimilar).not.toHaveBeenCalled();
+      expect(events.some((e) => e.type === "sources")).toBe(false);
+      const productsEvent = events.find((e) => e.type === "products");
+      expect(
+        productsEvent?.type === "products" && productsEvent.products,
+      ).toEqual([sampleProduct]);
+      expect(events.some((e) => e.type === "delta")).toBe(true);
+      expect(events.at(-1)).toEqual({ type: "done" });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("stops silently without warning when aborted during embedding", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const controller = new AbortController();
+    const streamChat = vi.fn();
+    try {
+      const useCase = new StreamChatMessageUseCase({
+        embedding: {
+          embed: vi.fn().mockImplementation(async () => {
+            controller.abort();
+            throw new DOMException("Aborted", "AbortError");
+          }),
+        },
+        knowledgeRetriever: { searchSimilar: vi.fn() },
+        userContext: { getUserContext: vi.fn() },
+        catalog: {
+          findByIds: vi.fn().mockResolvedValue([]),
+          findByTextMatch: vi.fn().mockResolvedValue([]),
+          findRecommendations: vi.fn().mockResolvedValue([]),
+        },
+        llmChat: { streamChat },
+      });
+
+      const events: ChatStreamEvent[] = [];
+      for await (const event of useCase.execute(
+        {
+          userId: "user-1",
+          message: "Qual o prazo de entrega?",
+          history: [],
+        },
+        controller.signal,
+      )) {
+        events.push(event);
+      }
+
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(streamChat).not.toHaveBeenCalled();
+      expect(events.some((e) => e.type === "delta" || e.type === "done")).toBe(
+        false,
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("resolves follow-up price/origin questions against the album recommended by the assistant", async () => {
+    const flowerBoy: ChatRecommendedProduct = {
+      ...sampleProduct,
+      id: "prod-flower-boy",
+      title: "Flower Boy",
+      artist: {
+        id: "art-tyler",
+        name: "Tyler, The Creator",
+        slug: "tyler-the-creator",
+      },
+      price: "289.90",
+      isImported: true,
+      genre: "Hip-hop",
+    };
+
+    const findByTextMatch = vi.fn().mockResolvedValue([flowerBoy]);
+    const findRecommendations = vi.fn().mockResolvedValue([]);
+    const useCase = new StreamChatMessageUseCase({
+      embedding: { embed: vi.fn().mockResolvedValue([[0.1, 0.2]]) },
+      knowledgeRetriever: { searchSimilar: vi.fn().mockResolvedValue([]) },
+      userContext: { getUserContext: vi.fn() },
+      catalog: {
+        findByIds: vi.fn().mockResolvedValue([]),
+        findByTextMatch,
+        findRecommendations,
+      },
+      llmChat: {
+        streamChat: vi.fn().mockImplementation(async function* () {
+          yield "O **Flower Boy** custa R$ 289,90 e é importado.";
+        }),
+      },
+    });
+
+    const events: ChatStreamEvent[] = [];
+    for await (const event of useCase.execute({
+      userId: "user-1",
+      message: "Quanto custa?",
+      history: [
+        { role: "user", content: "Me recomenda um vinil" },
+        {
+          role: "assistant",
+          content:
+            "Separei uma ótima pedida:\n- **Flower Boy** — Tyler, The Creator: hip-hop melódico em edição especial.",
+        },
+      ],
+    })) {
+      events.push(event);
+    }
+
+    expect(findByTextMatch).toHaveBeenCalledWith(
+      "Flower Boy — Tyler, The Creator\nQuanto custa?",
+      4,
+    );
+    expect(findRecommendations).not.toHaveBeenCalled();
+    const productsEvent = events.find((e) => e.type === "products");
+    expect(productsEvent?.type === "products" && productsEvent.products).toEqual([
+      flowerBoy,
+    ]);
   });
 });

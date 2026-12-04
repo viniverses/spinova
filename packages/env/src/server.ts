@@ -21,6 +21,12 @@ export const serverEnvSchema = z.object({
     .min(1_000)
     .max(300_000)
     .default(60_000),
+  OLLAMA_EMBED_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    .max(300_000)
+    .default(10_000),
 });
 
 export const env = parseEnv(serverEnvSchema, process.env);

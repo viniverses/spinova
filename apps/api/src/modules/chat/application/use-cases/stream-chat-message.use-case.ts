@@ -151,17 +151,26 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
 
     const embedStartedAt = Date.now();
     const embeddings = needsVectorSearch
-      ? await this.deps.embedding.embed(
-          [
-            buildEmbeddingQuery(
-              intent.trimmedMessage,
-              intent.effectiveQuery,
-              useTasteProfile,
-              userContext,
-            ),
-          ],
-          signal,
-        )
+      ? await this.deps.embedding
+          .embed(
+            [
+              buildEmbeddingQuery(
+                intent.trimmedMessage,
+                intent.effectiveQuery,
+                useTasteProfile,
+                userContext,
+              ),
+            ],
+            signal,
+          )
+          .catch((error) => {
+            if (signal?.aborted) return [];
+            console.warn(
+              "[chat] Failed to embed query; continuing without vector retrieval",
+              error,
+            );
+            return [];
+          })
       : [];
     const embedMs = needsVectorSearch ? Date.now() - embedStartedAt : 0;
 
