@@ -19,6 +19,20 @@ export const CHAT_QUICK_PROMPTS: ChatQuickPrompt[] = [
     accent: true,
   },
   {
+    id: "cheapest",
+    label: "Mais baratos da loja",
+    description: "Vinis com menor preço disponíveis no catálogo",
+    prompt: "Quais são os discos de vinil mais baratos da loja?",
+    icon: "pricetag-outline",
+  },
+  {
+    id: "releases",
+    label: "Novos lançamentos",
+    description: "Álbuns recém-lançados e edições recentes",
+    prompt: "Quais são os novos lançamentos de vinil disponíveis na loja?",
+    icon: "sparkles-outline",
+  },
+  {
     id: "preorder",
     label: "Como funciona a pré-venda?",
     description: "Reserva, datas de lançamento e envio combinado",

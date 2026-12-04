@@ -121,7 +121,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
           </StreamingResponse>
         )}
 
-        {message.status === "complete" &&
+        {message.status !== "error" &&
         !message.interrupted &&
         (message.recommendedProducts?.length ?? 0) > 0 ? (
           <ChatProductShelf products={message.recommendedProducts ?? []} />

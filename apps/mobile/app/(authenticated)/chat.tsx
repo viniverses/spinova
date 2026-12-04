@@ -176,9 +176,36 @@ export default function ChatScreen() {
   );
 
   const statusSubtitle = useMemo(() => {
-    if (isResponding) return "Consultando catálogo e base Spinova…";
-    return "Catálogo, dicas e seu histórico";
-  }, [isResponding]);
+    if (!isResponding) return "Catálogo, dicas e seu histórico";
+
+    const activeMessage = [...messages]
+      .reverse()
+      .find((m) => m.role === "assistant" && m.status === "streaming");
+
+    const activeStep = [...(activeMessage?.activities ?? [])]
+      .reverse()
+      .find(
+        (item) =>
+          item.type === "step" &&
+          item.status === "active" &&
+          typeof item.label === "string" &&
+          item.label.trim().length > 0,
+      );
+
+    if (
+      activeStep &&
+      activeStep.type === "step" &&
+      typeof activeStep.label === "string"
+    ) {
+      return activeStep.label;
+    }
+
+    if ((activeMessage?.content.trim().length ?? 0) > 0) {
+      return "Respondendo…";
+    }
+
+    return "Pensando…";
+  }, [isResponding, messages]);
 
   return (
     <View className="flex-1 bg-black">
