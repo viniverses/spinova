@@ -27,51 +27,24 @@ const INACTIVE_ORDER_STATUSES = new Set<ChatOrderSummary["status"]>([
 ]);
 
 export class DrizzleChatUserContextReader implements ChatUserContextPort {
-  async getUserContext(userId: string): Promise<ChatUserContext> {
+  async getOrders(userId: string): Promise<{
+    recentOrders: ChatOrderSummary[];
+    purchasedProductIds: string[];
+    purchasedArtists: string[];
+    preferredGenres: string[];
+  }> {
     try {
-      const [orderRows, wishlistRows, cartRows] = await Promise.all([
-        db
-          .select({
-            id: orders.id,
-            status: orders.status,
-            total: orders.total,
-            createdAt: orders.createdAt,
-          })
-          .from(orders)
-          .where(eq(orders.userId, userId))
-          .orderBy(desc(orders.createdAt))
-          .limit(MAX_HISTORY_ORDERS),
-        db
-          .select({
-            productId: products.id,
-            title: albums.title,
-            artistName: artists.name,
-            genre: albums.genre,
-          })
-          .from(wishlists)
-          .innerJoin(products, eq(wishlists.productId, products.id))
-          .innerJoin(albums, eq(products.albumId, albums.id))
-          .innerJoin(artists, eq(albums.artistId, artists.id))
-          .where(eq(wishlists.userId, userId))
-          .orderBy(desc(wishlists.createdAt))
-          .limit(8),
-        db
-          .select({
-            productId: products.id,
-            title: albums.title,
-            artistName: artists.name,
-            genre: albums.genre,
-            quantity: cartItems.quantity,
-            price: products.price,
-          })
-          .from(carts)
-          .innerJoin(cartItems, eq(cartItems.cartId, carts.id))
-          .innerJoin(products, eq(cartItems.productId, products.id))
-          .innerJoin(albums, eq(products.albumId, albums.id))
-          .innerJoin(artists, eq(albums.artistId, artists.id))
-          .where(eq(carts.userId, userId))
-          .limit(10),
-      ]);
+      const orderRows = await db
+        .select({
+          id: orders.id,
+          status: orders.status,
+          total: orders.total,
+          createdAt: orders.createdAt,
+        })
+        .from(orders)
+        .where(eq(orders.userId, userId))
+        .orderBy(desc(orders.createdAt))
+        .limit(MAX_HISTORY_ORDERS);
 
       const orderStatusById = new Map(
         orderRows.map((row) => [row.id, row.status]),
@@ -122,14 +95,6 @@ export class DrizzleChatUserContextReader implements ChatUserContextPort {
         }
       }
 
-      for (const row of wishlistRows) {
-        if (row.genre) preferredGenres.add(row.genre);
-      }
-
-      for (const row of cartRows) {
-        if (row.genre) preferredGenres.add(row.genre);
-      }
-
       const recentOrders: ChatOrderSummary[] = orderRows
         .slice(0, MAX_RECENT_ORDERS_SUMMARY)
         .map((row) => ({
@@ -145,10 +110,82 @@ export class DrizzleChatUserContextReader implements ChatUserContextPort {
         purchasedProductIds: [...purchasedProductIds],
         purchasedArtists: [...purchasedArtists],
         preferredGenres: [...preferredGenres],
+      };
+    } catch (error) {
+      throw new RepositoryError("getOrders", "orders", error);
+    }
+  }
+
+  async getWishlist(userId: string): Promise<ChatUserContext["wishlist"]> {
+    try {
+      return await db
+        .select({
+          productId: products.id,
+          title: albums.title,
+          artistName: artists.name,
+          genre: albums.genre,
+        })
+        .from(wishlists)
+        .innerJoin(products, eq(wishlists.productId, products.id))
+        .innerJoin(albums, eq(products.albumId, albums.id))
+        .innerJoin(artists, eq(albums.artistId, artists.id))
+        .where(eq(wishlists.userId, userId))
+        .orderBy(desc(wishlists.createdAt))
+        .limit(8);
+    } catch (error) {
+      throw new RepositoryError("getWishlist", "wishlists", error);
+    }
+  }
+
+  async getCart(userId: string): Promise<NonNullable<ChatUserContext["cart"]>> {
+    try {
+      return await db
+        .select({
+          productId: products.id,
+          title: albums.title,
+          artistName: artists.name,
+          genre: albums.genre,
+          quantity: cartItems.quantity,
+          price: products.price,
+        })
+        .from(carts)
+        .innerJoin(cartItems, eq(cartItems.cartId, carts.id))
+        .innerJoin(products, eq(cartItems.productId, products.id))
+        .innerJoin(albums, eq(products.albumId, albums.id))
+        .innerJoin(artists, eq(albums.artistId, artists.id))
+        .where(eq(carts.userId, userId))
+        .limit(10);
+    } catch (error) {
+      throw new RepositoryError("getCart", "carts", error);
+    }
+  }
+
+  async getUserContext(userId: string): Promise<ChatUserContext> {
+    try {
+      const [orderData, wishlistRows, cartRows] = await Promise.all([
+        this.getOrders(userId),
+        this.getWishlist(userId),
+        this.getCart(userId),
+      ]);
+
+      const preferredGenres = new Set(orderData.preferredGenres);
+      for (const row of wishlistRows) {
+        if (row.genre) preferredGenres.add(row.genre);
+      }
+      for (const row of cartRows) {
+        if (row.genre) preferredGenres.add(row.genre);
+      }
+
+      return {
+        recentOrders: orderData.recentOrders,
+        purchasedProductIds: orderData.purchasedProductIds,
+        purchasedArtists: orderData.purchasedArtists,
+        preferredGenres: [...preferredGenres],
         wishlist: wishlistRows,
         cart: cartRows,
       };
     } catch (error) {
+      if (error instanceof RepositoryError) throw error;
       throw new RepositoryError("getUserContext", "orders", error);
     }
   }

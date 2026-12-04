@@ -14,6 +14,21 @@ export interface AiEmbeddingProvider {
   embed(texts: string[], signal?: AbortSignal): Promise<number[][]>;
 }
 
+export interface GenerateJsonOptions {
+  schema: Record<string, unknown>;
+  temperature?: number;
+  numPredict?: number;
+  timeoutMs?: number;
+}
+
+export interface AiStructuredProvider {
+  generateJson(
+    messages: AiMessage[],
+    options: GenerateJsonOptions,
+    signal?: AbortSignal,
+  ): Promise<unknown>;
+}
+
 export type AiProviderErrorCode =
   | "TIMEOUT"
   | "UNAVAILABLE"
@@ -140,7 +155,9 @@ async function* readNdjsonLines(
   }
 }
 
-export class OllamaClient implements AiChatProvider, AiEmbeddingProvider {
+export class OllamaClient
+  implements AiChatProvider, AiEmbeddingProvider, AiStructuredProvider
+{
   private readonly baseUrl: string;
   private readonly model: string;
   private readonly embedModel: string;
@@ -248,6 +265,79 @@ export class OllamaClient implements AiChatProvider, AiEmbeddingProvider {
     }
 
     return payload.embeddings as number[][];
+  }
+
+  async generateJson(
+    messages: AiMessage[],
+    options: GenerateJsonOptions,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    const timeoutMs = options.timeoutMs ?? this.embedTimeoutMs;
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const reqSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const response = await this.request(
+      "/api/chat",
+      {
+        model: this.model,
+        messages,
+        stream: false,
+        format: options.schema,
+        options: {
+          temperature: options.temperature ?? 0,
+          num_predict: options.numPredict ?? 256,
+          num_ctx: this.numCtx,
+        },
+      },
+      reqSignal,
+      signal,
+    );
+
+    let payload: OllamaChatChunk;
+    try {
+      payload = (await response.json()) as OllamaChatChunk;
+    } catch (cause) {
+      if (signal?.aborted) throw cause;
+      if (isTimeoutError(cause) || timeout.aborted) {
+        throw new AiProviderError("Ollama /api/chat (structured) timed out", {
+          provider: "ollama",
+          code: "TIMEOUT",
+          cause,
+        });
+      }
+      throw new AiProviderError("Invalid JSON from Ollama /api/chat", {
+        provider: "ollama",
+        code: "INVALID_RESPONSE",
+        cause,
+      });
+    }
+
+    if (payload.error) {
+      throw new AiProviderError(payload.error, {
+        provider: "ollama",
+        code: "HTTP_ERROR",
+      });
+    }
+
+    const content = payload.message?.content;
+    if (typeof content !== "string" || content.trim().length === 0) {
+      throw new AiProviderError("Empty structured response from Ollama", {
+        provider: "ollama",
+        code: "INVALID_RESPONSE",
+      });
+    }
+
+    try {
+      return JSON.parse(content);
+    } catch (cause) {
+      throw new AiProviderError(
+        "Malformed JSON in structured Ollama response",
+        {
+          provider: "ollama",
+          code: "INVALID_RESPONSE",
+          cause,
+        },
+      );
+    }
   }
 
   async *streamChat(

@@ -33,6 +33,12 @@ export const serverEnvSchema = z.object({
     .min(1_024)
     .max(131_072)
     .default(8_192),
+  OLLAMA_ROUTER_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(500)
+    .max(30_000)
+    .default(5_000),
 });
 
 export const env = parseEnv(serverEnvSchema, process.env);

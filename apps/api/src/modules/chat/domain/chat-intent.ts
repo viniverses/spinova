@@ -11,7 +11,7 @@ const FOLLOW_UP_MAX_LENGTH = 60;
 const SMALL_TALK_MAX_LENGTH = 50;
 
 const ORDER_QUERY_RE =
-  /\b(meu pedido|meus pedidos|ultimo pedido|status do pedido|historico de pedidos|historico de compras|minha compra|minhas compras|ja comprei|minha encomenda|minhas encomendas|rastreio|rastreamento)\b/;
+  /\b(meu pedido|meus pedidos|ultimo pedido|status do pedido|historico de pedidos|historico de compras|minha compra|minhas compras|ja comprei|minha encomenda|minhas encomendas|meu rastreio|meu rastreamento|codigo de rastreio do meu|onde esta\s+(?:o\s+)?(?:meu\s+)?(?:rastreio|pedido|encomenda))\b/;
 const WISHLIST_QUERY_RE =
   /\b(lista de desejos|wishlist|favoritos|meus desejos|salvos)\b/;
 const CART_QUERY_RE =
@@ -22,8 +22,9 @@ const TIPS_QUERY_RE = /\bdicas?\b/;
 const PERSONALIZED_REC_RE =
   /\b(meu historico|minhas compras|minha colecao|meu perfil|meu gosto|minha lista|minha wishlist|para mim|pra mim|baseado no meu|com base no meu)\b/;
 const POLICY_QUERY_RE =
-  /\b(troc\w*|devolu\w*|estorn\w*|arrependimento|defeit\w*|empenad\w*|amassad\w*|lacre|pix|boleto|parcel\w*|cartao|pagamento\w*|frete|sedex|pac|entreg\w*|prazo|postagem|embalagem|fora da capa|pre.?venda\w*|garantia|lgpd|segur\w*|privacidade|ssl|criptograf\w*|autentic\w*|cuidar|armazenar|180g|gramatura|heavyweight|picture disc|remaster\w*|suporte|atendimento|encomend\w*|rastreio|rastreamento)\b/;
-const ON_SALE_RE = /\b(promoc\w*|oferta\w*|desconto\w*|liquidac\w*)\b/;
+  /\b(troc\w*|devolu\w*|estorn\w*|arrependimento|defeit\w*|empenad\w*|amassad\w*|lacre|pix|boleto|parcel\w*|cartao|pagamento\w*|frete|sedex|pac|entreg\w*|prazo|postagem|embalagem|fora da capa|pre.?venda\w*|garantia|lgpd|segur\w*|privacidade|ssl|criptograf\w*|autentic\w*|cuidar|armazenar|180g|gramatura|heavyweight|picture disc|remaster\w*|suporte|atendimento|como rastre\w*|rastreamento de pedidos|fazem encomenda|encomendar\b)\b/;
+const EXPLICIT_PROMO_RE = /\b(promoc\w*|oferta\w*|liquidac\w*)\b/;
+const DISCOUNT_WORD_RE = /\b(desconto\w*)\b/;
 const PAYMENT_DISCOUNT_RE = /\b(pix|cupom|cupons|boleto|cartao|pagamento)\b/;
 const EDITION_COLORED_RE = /\b(colorid[oa]s?|colored|splatter|marmorizad[oa]s?)\b/;
 const EDITION_DELUXE_RE = /\b(deluxe|edicao especial|edicoes especiais)\b/;
@@ -47,7 +48,7 @@ const SMALL_TALK_SEGMENT_RE = new RegExp(
   `^${SMALL_TALK_PHRASE_SOURCE}(?:\\s+${SMALL_TALK_PHRASE_SOURCE})*$`,
 );
 const FOLLOW_UP_RE =
-  /^(e |mas |ou |e se |tambem |mais |outro\b|outra\b|outros\b|outras\b|tem outro|tem mais|tem colorido|tem nacional|tem importado|tem disponivel|ta disponivel|esta disponivel|esse |essa |esses |essas |este |esta |estes |estas |ele |ela |eles |elas |dele |dela |nele |nela |disso |nisso |sobre isso|qual o prazo|qual o preco|qual o valor|quanto custa|quanto ta|tem em estoque|pode parcelar)/;
+  /^(e |mas |ou |e se |e o |e a |e os |e as |tambem |mais |outro\b|outra\b|outros\b|outras\b|tem outro|tem mais|tem colorido|tem nacional|tem importado|tem disponivel|ta disponivel|esta disponivel|tem na loja|esse |essa |esses |essas |este |esta |estes |estas |ele |ela |eles |elas |dele |dela |nele |nela |disso |nisso |sobre isso|qual o prazo|qual o frete|qual o preco|qual e o preco|qual o valor|quanto custa|quanto fica|quanto ta|tem em estoque|pode parcelar|da pra parcelar|aceita pix)/;
 const MORE_OPTIONS_FOLLOW_UP_RE =
   /^(mais |outro\b|outra\b|outros\b|outras\b|tem outro|tem mais)/;
 
@@ -84,7 +85,11 @@ export const extractCatalogFilter = (
   const filter: CatalogStructuredFilter = {};
   let hasFilter = false;
 
-  if (ON_SALE_RE.test(normalizedMessage) && !PAYMENT_DISCOUNT_RE.test(normalizedMessage)) {
+  if (
+    EXPLICIT_PROMO_RE.test(normalizedMessage) ||
+    (DISCOUNT_WORD_RE.test(normalizedMessage) &&
+      !PAYMENT_DISCOUNT_RE.test(normalizedMessage))
+  ) {
     filter.onSale = true;
     hasFilter = true;
   }
@@ -178,18 +183,43 @@ const findLastMessageIndex = (
   return -1;
 };
 
-const isRecommendationPrompt = (normalizedMessage: string): boolean => {
+interface IntentFlags {
+  wantsOrders: boolean;
+  wantsWishlist: boolean;
+  wantsCart: boolean;
+  wantsPolicy: boolean;
+  isPersonalizedRec: boolean;
+  wantsRecommendations: boolean;
+}
+
+const detectIntentFlags = (normalizedMessage: string): IntentFlags => {
   const wantsOrders = ORDER_QUERY_RE.test(normalizedMessage);
   const wantsWishlist = WISHLIST_QUERY_RE.test(normalizedMessage);
+  const wantsCart = CART_QUERY_RE.test(normalizedMessage);
   const wantsPolicy = POLICY_QUERY_RE.test(normalizedMessage);
   const isPersonalizedRec = PERSONALIZED_REC_RE.test(normalizedMessage);
-
-  return (
+  const wantsRecommendations =
     RECOMMEND_QUERY_RE.test(normalizedMessage) ||
     (TIPS_QUERY_RE.test(normalizedMessage) && !wantsPolicy) ||
-    (isPersonalizedRec && !wantsOrders && !wantsWishlist && !wantsPolicy)
-  );
+    (isPersonalizedRec &&
+      !wantsOrders &&
+      !wantsWishlist &&
+      !wantsCart &&
+      !wantsPolicy);
+
+  return {
+    wantsOrders,
+    wantsWishlist,
+    wantsCart,
+    wantsPolicy,
+    isPersonalizedRec,
+    wantsRecommendations,
+  };
 };
+
+export const isPersonalizedRecommendationText = (
+  normalizedMessage: string,
+): boolean => PERSONALIZED_REC_RE.test(normalizedMessage);
 
 export const resolveFollowUpQuery = (
   message: string,
@@ -222,7 +252,8 @@ export const resolveFollowUpQuery = (
       );
       const prevUserIsGenericRec =
         previousUserMsg !== null &&
-        isRecommendationPrompt(normalizeChatText(previousUserMsg));
+        detectIntentFlags(normalizeChatText(previousUserMsg))
+          .wantsRecommendations;
 
       if (previousUserMsg && !prevUserIsGenericRec && !hasFullPair) {
         return `${previousUserMsg}\n${assistantEntities.join("\n")}\n${message}`;
@@ -243,19 +274,14 @@ export const classifyChatIntent = (
   const normalizedMessage = normalizeChatText(trimmedMessage);
   const isSmallTalk = isSmallTalkMessage(normalizedMessage);
 
-  const wantsOrders = ORDER_QUERY_RE.test(normalizedMessage);
-  const wantsWishlist = WISHLIST_QUERY_RE.test(normalizedMessage);
-  const wantsCart = CART_QUERY_RE.test(normalizedMessage);
-  const wantsPolicy = POLICY_QUERY_RE.test(normalizedMessage);
-  const isPersonalizedRec = PERSONALIZED_REC_RE.test(normalizedMessage);
-  const wantsRecommendations =
-    RECOMMEND_QUERY_RE.test(normalizedMessage) ||
-    (TIPS_QUERY_RE.test(normalizedMessage) && !wantsPolicy) ||
-    (isPersonalizedRec &&
-      !wantsOrders &&
-      !wantsWishlist &&
-      !wantsCart &&
-      !wantsPolicy);
+  const {
+    wantsOrders,
+    wantsWishlist,
+    wantsCart,
+    wantsPolicy,
+    isPersonalizedRec,
+    wantsRecommendations,
+  } = detectIntentFlags(normalizedMessage);
   const effectiveQuery = resolveFollowUpQuery(
     trimmedMessage,
     normalizedMessage,

@@ -132,4 +132,33 @@ describe("classifyChatIntent", () => {
     expect(intent.needsUserContext).toBe(true);
     expect(intent.skipCatalogSearch).toBe(true);
   });
+
+  it("separates tracking/encomenda policy from personal order tracking", () => {
+    const howToTrack = classifyChatIntent("Como rastrear um envio?", []);
+    expect(howToTrack.wantsPolicy).toBe(true);
+    expect(howToTrack.wantsOrders).toBe(false);
+
+    const myTracking = classifyChatIntent("Onde está meu rastreio?", []);
+    expect(myTracking.wantsOrders).toBe(true);
+    expect(myTracking.wantsPolicy).toBe(false);
+
+    const myParcel = classifyChatIntent("Onde está minha encomenda?", []);
+    expect(myParcel.wantsOrders).toBe(true);
+    expect(myParcel.wantsPolicy).toBe(false);
+  });
+
+  it("allows promo filter alongside PIX mention and handles 'quanto fica?' / 'e o frete?' follow-ups", () => {
+    const promoWithPix = classifyChatIntent(
+      "Quais discos estão em promoção aceitando PIX?",
+      [],
+    );
+    expect(promoWithPix.catalogFilter).toEqual({ onSale: true });
+    expect(promoWithPix.wantsPolicy).toBe(true);
+
+    const followUp = classifyChatIntent("Quanto fica?", [
+      { role: "user", content: "Vocês têm Blonde do Frank Ocean?" },
+      { role: "assistant", content: "- **Blonde** — Frank Ocean: em estoque." },
+    ]);
+    expect(followUp.effectiveQuery).toBe("Blonde — Frank Ocean\nQuanto fica?");
+  });
 });

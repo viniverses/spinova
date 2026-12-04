@@ -1,5 +1,10 @@
 import { ChatServiceUnavailableError } from "../../domain/chat.errors.ts";
-import { classifyChatIntent } from "../../domain/chat-intent.ts";
+import {
+  classifyChatIntent,
+  isSmallTalkMessage,
+  normalizeChatText,
+  type ChatIntent,
+} from "../../domain/chat-intent.ts";
 import { buildCuratorMessages } from "../../domain/prompt-builder.ts";
 import type {
   ChatRecommendedProduct,
@@ -13,6 +18,7 @@ import type {
   ChatCatalogPort,
   ChatUserContextPort,
   EmbeddingPort,
+  IntentRouterPort,
   KnowledgeRetrieverPort,
   LlmChatPort,
 } from "../chat.ports.ts";
@@ -30,6 +36,7 @@ export interface StreamChatMessageDependencies {
   userContext: ChatUserContextPort;
   catalog: ChatCatalogPort;
   llmChat: LlmChatPort;
+  intentRouter?: IntentRouterPort;
 }
 
 const HELP_MIN_SIMILARITY = 0.45;
@@ -100,7 +107,27 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
     if (signal?.aborted) return;
 
     const startedAt = Date.now();
-    const intent = classifyChatIntent(input.message, input.history);
+    const trimmedMessage = input.message.trim();
+    const normalizedMessage = normalizeChatText(trimmedMessage);
+
+    // Fast-path: obvious small-talk skips the LLM router and all RAG/DB work
+    if (isSmallTalkMessage(normalizedMessage)) {
+      yield* this.streamDirectReply(input, [], [], null, signal, {
+        startedAt,
+        embedMs: 0,
+        retrievalMs: 0,
+      });
+      return;
+    }
+
+    const routedIntent = this.deps.intentRouter
+      ? await this.deps.intentRouter.route(input.message, input.history, signal)
+      : null;
+
+    if (signal?.aborted) return;
+
+    const intent =
+      routedIntent ?? classifyChatIntent(input.message, input.history);
 
     if (intent.isSmallTalk) {
       yield* this.streamDirectReply(input, [], [], null, signal, {
@@ -125,7 +152,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
 
     const [userContext, lexicalMatches, filteredMatches] = await Promise.all([
       intent.needsUserContext
-        ? this.deps.userContext.getUserContext(input.userId).catch((error) => {
+        ? this.loadUserDataForIntent(input.userId, intent).catch((error) => {
             console.warn("[chat] Failed to load user context", error);
             return null;
           })
@@ -161,9 +188,15 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       (intent.isPersonalizedRec ||
         (lexicalMatches.length === 0 && filteredMatches.length === 0));
 
+    const useHybridSearch =
+      Boolean(this.deps.catalog.searchHybrid) &&
+      !intent.skipCatalogSearch &&
+      intent.catalogFilter !== null &&
+      lexicalMatches.length === 0;
+
     const skipProductVector =
       intent.skipCatalogSearch ||
-      filteredMatches.length > 0 ||
+      (!useHybridSearch && filteredMatches.length > 0) ||
       (!intent.wantsRecommendations && lexicalMatches.length > 0);
     const needsVectorSearch = !intent.skipHelp || !skipProductVector;
 
@@ -195,15 +228,31 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
     if (signal?.aborted) return;
 
     const retrievalStartedAt = Date.now();
-    const { helpChunks, productChunks } = await this.retrieveKnowledge(
-      embeddings[0] ?? [],
-      {
+    const [{ helpChunks, productChunks }, hybridMatches] = await Promise.all([
+      this.retrieveKnowledge(embeddings[0] ?? [], {
         wantsRecommendations: intent.wantsRecommendations,
         preserveHelp: intent.wantsPolicy,
-        skipProducts: skipProductVector,
+        skipProducts: skipProductVector || useHybridSearch,
         skipHelp: intent.skipHelp,
-      },
-    );
+      }),
+      useHybridSearch && this.deps.catalog.searchHybrid
+        ? this.deps.catalog
+            .searchHybrid({
+              query: intent.effectiveQuery,
+              queryEmbedding: embeddings[0] ?? [],
+              filter: intent.catalogFilter,
+              excludeProductIds: intent.wantsRecommendations
+                ? (userContext?.purchasedProductIds ?? [])
+                : [],
+              minVectorSimilarity: PRODUCT_MIN_SIMILARITY,
+              limit: MAX_RECOMMENDED_PRODUCTS,
+            })
+            .catch((error) => {
+              console.warn("[chat] Failed to run hybrid catalog search", error);
+              return [];
+            })
+        : Promise.resolve([]),
+    ]);
     const retrievalMs = Date.now() - retrievalStartedAt;
 
     if (signal?.aborted) return;
@@ -231,7 +280,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       isRecommendationFallback,
     } = await this.resolveRecommendedProducts({
       lexicalMatches,
-      filteredMatches,
+      filteredMatches: hybridMatches.length > 0 ? hybridMatches : filteredMatches,
       productChunks,
       userContext,
       wantsRecommendations: intent.wantsRecommendations,
@@ -283,6 +332,37 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       { startedAt, embedMs, retrievalMs },
       isRecommendationFallback,
     );
+  }
+
+  private async loadUserDataForIntent(
+    userId: string,
+    intent: ChatIntent,
+  ): Promise<ChatUserContext> {
+    if (
+      intent.isOrderOnly &&
+      this.deps.userContext.getOrders
+    ) {
+      const orders = await this.deps.userContext.getOrders(userId);
+      return { ...EMPTY_USER_CONTEXT, ...orders };
+    }
+
+    if (
+      intent.isWishlistOnly &&
+      this.deps.userContext.getWishlist
+    ) {
+      const wishlist = await this.deps.userContext.getWishlist(userId);
+      return { ...EMPTY_USER_CONTEXT, wishlist };
+    }
+
+    if (
+      intent.isCartOnly &&
+      this.deps.userContext.getCart
+    ) {
+      const cart = await this.deps.userContext.getCart(userId);
+      return { ...EMPTY_USER_CONTEXT, cart };
+    }
+
+    return this.deps.userContext.getUserContext(userId);
   }
 
   private async *streamDirectReply(

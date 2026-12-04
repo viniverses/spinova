@@ -10,6 +10,8 @@ export {
   type AiMessage,
   type AiProviderErrorCode,
   type AiProviderErrorOptions,
+  type AiStructuredProvider,
+  type GenerateJsonOptions,
   type OllamaClientConfig,
 } from "./ollama-client.ts";
 

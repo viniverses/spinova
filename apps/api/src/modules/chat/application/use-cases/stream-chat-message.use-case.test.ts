@@ -1148,4 +1148,108 @@ describe("StreamChatMessageUseCase", () => {
     const llmMessages = streamChat.mock.calls[0]?.[0] as Array<{ content: string }>;
     expect(llmMessages[0]?.content).toContain("Alternativas em destaque do catálogo");
   });
+
+  it("uses LLM intent router standaloneQuery + filter and skips router on small talk fast-path", async () => {
+    const route = vi.fn().mockResolvedValue({
+      trimmedMessage: "e tem colorido?",
+      normalizedMessage: "e tem colorido?",
+      isSmallTalk: false,
+      wantsOrders: false,
+      wantsWishlist: false,
+      wantsCart: false,
+      wantsPolicy: false,
+      isPersonalizedRec: false,
+      wantsRecommendations: false,
+      needsUserContext: false,
+      isOrderOnly: false,
+      isWishlistOnly: false,
+      isCartOnly: false,
+      skipCatalogSearch: false,
+      skipHelp: true,
+      catalogFilter: { edition: "colored" },
+      effectiveQuery: "discos de Pink Floyd em edição colorida",
+    });
+    const searchHybrid = vi.fn().mockResolvedValue([sampleProduct]);
+
+    const useCase = new StreamChatMessageUseCase({
+      intentRouter: { route },
+      embedding: { embed: vi.fn().mockResolvedValue([[0.2, 0.3]]) },
+      knowledgeRetriever: { searchSimilar: vi.fn().mockResolvedValue([]) },
+      userContext: { getUserContext: vi.fn() },
+      catalog: {
+        findByIds: vi.fn().mockResolvedValue([]),
+        findByTextMatch: vi.fn().mockResolvedValue([]),
+        findByFilters: vi.fn().mockResolvedValue([]),
+        searchHybrid,
+        findRecommendations: vi.fn().mockResolvedValue([]),
+      },
+      llmChat: {
+        streamChat: vi.fn().mockImplementation(async function* () {
+          yield "Temos edição colorida disponível!";
+        }),
+      },
+    });
+
+    // Small-talk fast-path skips router
+    for await (const _event of useCase.execute({
+      userId: "user-1",
+      message: "Oi tudo bem!",
+      history: [],
+    })) {
+      // consume
+    }
+    expect(route).not.toHaveBeenCalled();
+
+    // Non-small-talk invokes router + hybrid search with standaloneQuery & filter
+    for await (const _event of useCase.execute({
+      userId: "user-1",
+      message: "e tem colorido?",
+      history: [{ role: "user", content: "Vocês têm Pink Floyd?" }],
+    })) {
+      // consume
+    }
+    expect(route).toHaveBeenCalledTimes(1);
+    expect(searchHybrid).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: "discos de Pink Floyd em edição colorida",
+        filter: { edition: "colored" },
+      }),
+    );
+  });
+
+  it("falls back to regex classifier when intentRouter returns null", async () => {
+    const route = vi.fn().mockResolvedValue(null);
+    const getCart = vi.fn().mockResolvedValue([]);
+
+    const useCase = new StreamChatMessageUseCase({
+      intentRouter: { route },
+      embedding: { embed: vi.fn() },
+      knowledgeRetriever: { searchSimilar: vi.fn() },
+      userContext: {
+        getUserContext: vi.fn(),
+        getCart,
+      },
+      catalog: {
+        findByIds: vi.fn().mockResolvedValue([]),
+        findByTextMatch: vi.fn().mockResolvedValue([]),
+        findRecommendations: vi.fn().mockResolvedValue([]),
+      },
+      llmChat: {
+        streamChat: vi.fn().mockImplementation(async function* () {
+          yield "Seu carrinho está vazio no momento.";
+        }),
+      },
+    });
+
+    for await (const _event of useCase.execute({
+      userId: "user-99",
+      message: "O que tem no meu carrinho?",
+      history: [],
+    })) {
+      // consume
+    }
+
+    expect(route).toHaveBeenCalledTimes(1);
+    expect(getCart).toHaveBeenCalledWith("user-99");
+  });
 });

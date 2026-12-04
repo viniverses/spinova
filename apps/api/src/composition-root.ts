@@ -1,5 +1,6 @@
 import { createOllamaClient } from "@spinova/ai";
 import { auth } from "@spinova/auth";
+import { env } from "@spinova/env/server";
 
 import { createApp } from "./app.ts";
 import {
@@ -59,6 +60,7 @@ import {
   StreamChatMessageUseCase,
   createChatRoutes,
 } from "./modules/chat/index.ts";
+import { OllamaIntentRouter } from "./modules/chat/infra/ai/ollama-intent.router.ts";
 import { SpinovaAiAdapter } from "./modules/chat/infra/ai/spinova-ai.adapter.ts";
 import { DrizzleKnowledgeRetriever } from "./modules/chat/infra/repositories/drizzle-knowledge.retriever.ts";
 import { DrizzleChatUserContextReader } from "./modules/chat/infra/readers/drizzle-chat-user-context.reader.ts";
@@ -125,7 +127,11 @@ export const createRouteModules = (
     addressOrderLookup,
   );
 
-  const aiAdapter = new SpinovaAiAdapter(createOllamaClient());
+  const ollamaClient = createOllamaClient();
+  const aiAdapter = new SpinovaAiAdapter(ollamaClient);
+  const intentRouter = new OllamaIntentRouter(ollamaClient, {
+    timeoutMs: env.OLLAMA_ROUTER_TIMEOUT_MS,
+  });
   const knowledgeRetriever = new DrizzleKnowledgeRetriever();
   const chatUserContext = new DrizzleChatUserContextReader();
   const chatCatalog = new DrizzleChatCatalogReader();
@@ -135,6 +141,7 @@ export const createRouteModules = (
     userContext: chatUserContext,
     catalog: chatCatalog,
     llmChat: aiAdapter,
+    intentRouter,
   });
 
   return {
