@@ -230,9 +230,15 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
 
       const turnStartedAt = Date.now();
 
+      const turnOptions = allowTools
+        ? round === 0
+          ? { tools: CHAT_TOOLS, temperature: 0 }
+          : { tools: CHAT_TOOLS }
+        : undefined;
+
       for await (const chunk of this.deps.llmChat.streamChatTurn(
         messages,
-        allowTools ? { tools: CHAT_TOOLS } : undefined,
+        turnOptions,
         signal,
       )) {
         if (signal?.aborted) return;

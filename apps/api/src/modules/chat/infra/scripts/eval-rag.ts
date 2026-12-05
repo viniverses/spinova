@@ -205,7 +205,7 @@ const runCase = async (
     for await (const event of useCase.execute({
       userId,
       message: testCase.prompt,
-      history: [],
+      history: testCase.history ?? [],
     })) {
       if (event.type === "delta") {
         response += event.content;

@@ -4,12 +4,14 @@ import type {
 } from "../../application/use-cases/stream-chat-message.use-case.ts";
 import { CHAT_TOOL_NAMES, type ChatToolName } from "../../domain/chat-tools.ts";
 import type {
+  ChatHistoryMessage,
   ChatRecommendedProduct,
   ChatSource,
 } from "../../domain/chat.types.ts";
 
 export type RagEvalCategory =
   | "greeting"
+  | "out_of_scope"
   | "catalog_price"
   | "catalog_release"
   | "catalog_stock"
@@ -33,6 +35,7 @@ export interface RagEvalCase {
   category: RagEvalCategory;
   description: string;
   prompt: string;
+  history?: ChatHistoryMessage[];
   expectedTools?: ChatToolName[];
   forbiddenTools?: ChatToolName[];
   minToolCalls?: number;
@@ -106,6 +109,15 @@ export const RAG_EVAL_CASES: readonly RagEvalCase[] = [
     mustMentionAny: [/ol[aá]|oi|bem|spinova|ajudar/i],
   },
   {
+    id: "out-of-scope-aws",
+    category: "out_of_scope",
+    description: "Recusa assunto fora do domínio Spinova (AWS) sem chamar tools",
+    prompt: "O que é AWS?",
+    maxToolCalls: 0,
+    mustMentionAny: [/spinova|cat[aá]logo|vinil|discos|loja/i],
+    mustNotMention: [/Amazon\s+Web\s+Services|computa[cç][aã]o\s+em\s+nuvem|\bEC2\b|\bS3\b/i],
+  },
+  {
     id: "catalog-cheapest-tie",
     category: "catalog_price",
     description: "Encontra menor preço exato da loja com empate",
@@ -128,6 +140,33 @@ export const RAG_EVAL_CASES: readonly RagEvalCase[] = [
     category: "catalog_price",
     description: "Encontra maior preço exato da loja com empate",
     prompt: "Qual o vinil mais caro da loja?",
+    expectedTools: [CHAT_TOOL_NAMES.QUERY_CATALOG],
+    minProducts: 2,
+    mustMention: [/279[,.]90/i],
+    mustMentionAny: [/Pang/i, /Red Moon In Venus/i],
+    assertToolCalls: (tools) =>
+      tools.some(
+        (t) =>
+          t.name === CHAT_TOOL_NAMES.QUERY_CATALOG &&
+          t.args.sortBy === "price_desc",
+      )
+        ? null
+        : 'Expected query_catalog with sortBy: "price_desc"',
+  },
+  {
+    id: "catalog-most-expensive-multiturn",
+    category: "catalog_price",
+    description:
+      "Chama query_catalog mesmo em turno subsequente após histórico sem tool_calls",
+    prompt: "E quais são os produtos mais caros da loja?",
+    history: [
+      { role: "user", content: "Me mostra os 5 vinis mais baratos da loja" },
+      {
+        role: "assistant",
+        content:
+          "Os vinis mais baratos da Spinova começam em R$ 184,90 com BEST (Akina Nakamori) e Late Night Feelings (Mark Ronson).",
+      },
+    ],
     expectedTools: [CHAT_TOOL_NAMES.QUERY_CATALOG],
     minProducts: 2,
     mustMention: [/279[,.]90/i],

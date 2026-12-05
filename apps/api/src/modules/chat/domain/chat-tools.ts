@@ -32,7 +32,7 @@ export const CHAT_TOOLS: ChatToolDefinition[] = [
     function: {
       name: CHAT_TOOL_NAMES.QUERY_CATALOG,
       description:
-        "Busca, filtra e ordena discos do catálogo ao vivo da loja Spinova. Use para encontrar artistas, álbuns, gêneros, preços (mais barato, mais caro, faixa de preço), lançamentos, promoções, edições (colorido, deluxe), formato (vinil, cd, cassete), importados/nacionais ou disponibilidade em estoque. Para perguntas sobre o catálogo inteiro sem artista/álbum/gênero específico (ex.: 'qual o vinil mais barato da loja?', 'qual o mais caro?', 'quais os lançamentos?'), DEIXE o campo query vazio/omitido e use apenas sortBy e os filtros.",
+        "Consulta o catálogo ao vivo de produtos (vinis, CDs e cassetes) da Spinova. OBRIGATÓRIO para qualquer pergunta sobre produtos, discos, artistas, álbuns, gêneros, preços (mais barato, mais caro, faixa de preço), lançamentos, promoções, edições, formato ou estoque. Para perguntas sobre toda a loja (ex.: 'produtos mais caros', 'vinis mais baratos', 'lançamentos'), OMITA 'query' e use apenas 'sortBy' e os filtros.",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -40,13 +40,13 @@ export const CHAT_TOOLS: ChatToolDefinition[] = [
           query: {
             type: "string",
             description:
-              "Nome de artista, álbum, gênero ou estilo musical (ex.: 'FKA twigs', 'Blonde', 'rock psicodélico'). OMITA este campo quando a pergunta for sobre toda a loja sem especificar artista, álbum ou gênero.",
+              "Termo opcional de busca: nome de artista, álbum ou estilo musical (ex.: 'FKA twigs', 'Blonde', 'rock psicodélico'). NÃO preencha para perguntas gerais da loja como 'produtos mais caros' ou 'vinis mais baratos'.",
           },
           sortBy: {
             type: "string",
             enum: ["relevance", "price_asc", "price_desc", "release_desc"],
             description:
-              "Ordenação dos resultados: 'price_asc' (menor preço / mais barato), 'price_desc' (maior preço / mais caro), 'release_desc' (lançamentos mais recentes), 'relevance' (relevância textual).",
+              "Ordenação dos resultados: 'price_asc' (mais barato / menor preço), 'price_desc' (mais caro / maior preço), 'release_desc' (lançamentos mais recentes), 'relevance' (relevância textual).",
           },
           format: {
             type: "string",

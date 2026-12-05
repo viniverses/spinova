@@ -145,7 +145,7 @@ describe("StreamChatMessageUseCase (tool calling)", () => {
     expect(streamChatTurn).toHaveBeenCalledTimes(1);
     expect(streamChatTurn).toHaveBeenCalledWith(
       expect.any(Array),
-      { tools: CHAT_TOOLS },
+      { tools: CHAT_TOOLS, temperature: 0 },
       undefined,
     );
     expect(deps.embedding.embed).not.toHaveBeenCalled();
@@ -396,7 +396,7 @@ describe("StreamChatMessageUseCase (tool calling)", () => {
 
     // 3 tool rounds + 1 final forced synthesis round without tools = 4 turns
     expect(streamChatTurn).toHaveBeenCalledTimes(4);
-    expect(optionsSeen[0]).toEqual({ tools: CHAT_TOOLS });
+    expect(optionsSeen[0]).toEqual({ tools: CHAT_TOOLS, temperature: 0 });
     expect(optionsSeen[1]).toEqual({ tools: CHAT_TOOLS });
     expect(optionsSeen[2]).toEqual({ tools: CHAT_TOOLS });
     expect(optionsSeen[3]).toBeUndefined();

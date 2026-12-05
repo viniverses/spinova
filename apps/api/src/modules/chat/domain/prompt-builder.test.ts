@@ -16,6 +16,7 @@ describe("buildCuratorMessages", () => {
     expect(messages).toHaveLength(8);
     expect(messages[0]?.role).toBe("system");
     expect(messages[0]?.content).toContain("Spinova AI Curator");
+    expect(messages[0]?.content).toContain("Escopo estrito");
     expect(messages[0]?.content).toContain("query_catalog");
     expect(messages[0]?.content).toContain("search_store_help");
     expect(messages[0]?.content).toContain("priceSummary.tiedCount > 1");

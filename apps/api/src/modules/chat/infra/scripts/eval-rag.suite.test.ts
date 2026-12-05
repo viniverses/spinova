@@ -65,8 +65,8 @@ const newestReleaseProduct: ChatRecommendedProduct = {
 };
 
 describe("RAG eval suite", () => {
-  it("defines 20 unique, well-formed evaluation cases covering all tools", () => {
-    expect(RAG_EVAL_CASES.length).toBe(20);
+  it("defines 22 unique, well-formed evaluation cases covering all tools", () => {
+    expect(RAG_EVAL_CASES.length).toBe(22);
 
     const ids = new Set<string>();
     const coveredTools = new Set<string>();
