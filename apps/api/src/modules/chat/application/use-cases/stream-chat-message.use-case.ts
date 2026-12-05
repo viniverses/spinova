@@ -68,7 +68,7 @@ export interface StreamChatMessageDependencies {
 
 const MAX_TOOL_ROUNDS = 3;
 const MAX_TOOL_CALLS_PER_ROUND = 4;
-const MAX_RECOMMENDED_PRODUCTS = 4;
+const MAX_RECOMMENDED_PRODUCTS = 6;
 
 const canonicalizeValue = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(canonicalizeValue);

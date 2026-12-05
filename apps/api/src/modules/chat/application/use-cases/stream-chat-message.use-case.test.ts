@@ -291,7 +291,14 @@ describe("StreamChatMessageUseCase (tool calling)", () => {
     expect(
       productsEvent?.type === "products" &&
         productsEvent.products.map((p) => p.id),
-    ).toEqual([akinaBest.id, markRonson.id, carolinePang.id, kaliUchis.id]);
+    ).toEqual([
+      akinaBest.id,
+      markRonson.id,
+      extraCheapA.id,
+      carolinePang.id,
+      kaliUchis.id,
+      extraExpA.id,
+    ]);
   });
 
   it("combines catalog and store-help tools in parallel and emits both sources and products", async () => {

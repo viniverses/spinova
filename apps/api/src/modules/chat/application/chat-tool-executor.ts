@@ -54,7 +54,7 @@ export interface ToolExecutionOutcome {
 const HELP_MIN_SIMILARITY = 0.45;
 const HELP_MAX_CHUNKS_PER_TOPIC = 2;
 const PRODUCT_MIN_SIMILARITY = 0.55;
-const MAX_UI_PRODUCTS_PER_TOOL = 4;
+const MAX_UI_PRODUCTS_PER_TOOL = 6;
 
 const buildSources = (chunks: RetrievedKnowledgeChunk[]): ChatSource[] => {
   const seen = new Set<string>();
