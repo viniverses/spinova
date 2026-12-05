@@ -215,6 +215,34 @@ describe("ChatToolExecutor", () => {
     expect(outcome.products).toEqual([carolinePang, kaliUchis]);
   });
 
+  it("defends against English generic query strings (e.g. 'most expensive vinyl') and routes to pure SQL findByFilters", async () => {
+    const deps = createDeps();
+    deps.catalog.findByFilters.mockResolvedValue([carolinePang, kaliUchis]);
+    const executor = new ChatToolExecutor(deps);
+
+    const outcome = await executor.execute(
+      {
+        function: {
+          name: CHAT_TOOL_NAMES.QUERY_CATALOG,
+          arguments: {
+            query: "most expensive vinyl",
+            sortBy: "price_desc",
+            format: "vinyl",
+          },
+        },
+      },
+      { userId: "user-1", userMessage: "Qual o vinil mais caro da loja?" },
+    );
+
+    expect(deps.catalog.findByFilters).toHaveBeenCalledWith({
+      filter: { sortBy: "price_desc", format: "vinyl" },
+      limit: 4,
+    });
+    expect(deps.catalog.findByTextMatch).not.toHaveBeenCalled();
+    expect(deps.catalog.searchHybrid).not.toHaveBeenCalled();
+    expect(outcome.products).toEqual([carolinePang, kaliUchis]);
+  });
+
   it("uses lexical search with filter first for artist/album queries and skips vector search when matched", async () => {
     const deps = createDeps();
     deps.catalog.findByTextMatch.mockResolvedValue([kaliUchis]);
