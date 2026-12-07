@@ -129,7 +129,6 @@ const sampleHelpChunk: RetrievedKnowledgeChunk = {
 const createDeps = () => ({
   embedding: { embed: vi.fn().mockResolvedValue([[0.1, 0.2, 0.3]]) },
   knowledgeRetriever: {
-    searchSimilar: vi.fn().mockResolvedValue([]),
     searchHybrid: vi.fn().mockResolvedValue([]),
   },
   userContext: {
@@ -147,13 +146,13 @@ const createDeps = () => ({
     findByIds: vi.fn().mockResolvedValue([]),
     findByTextMatch: vi.fn().mockResolvedValue([]),
     findByFilters: vi.fn().mockResolvedValue([]),
-    searchHybrid: vi.fn().mockResolvedValue([]),
+    searchByVector: vi.fn().mockResolvedValue([]),
     findRecommendations: vi.fn().mockResolvedValue([]),
   },
 });
 
 describe("ChatToolExecutor", () => {
-  it("runs pure SQL findByFilters for store-wide cheapest/most-expensive queries without calling embed or searchHybrid", async () => {
+  it("runs pure SQL findByFilters when query is omitted without calling embed or searchByVector", async () => {
     const deps = createDeps();
     deps.catalog.findByFilters.mockResolvedValue([akinaBest, markRonson]);
     const executor = new ChatToolExecutor(deps);
@@ -173,77 +172,12 @@ describe("ChatToolExecutor", () => {
       limit: 4,
     });
     expect(deps.catalog.findByTextMatch).not.toHaveBeenCalled();
-    expect(deps.catalog.searchHybrid).not.toHaveBeenCalled();
+    expect(deps.catalog.searchByVector).not.toHaveBeenCalled();
     expect(deps.embedding.embed).not.toHaveBeenCalled();
     expect(outcome.products).toEqual([akinaBest, markRonson]);
-
-    const parsed = JSON.parse(outcome.content) as {
-      priceSummary: { extremePriceBrl: string; tiedCount: number };
-    };
-    expect(parsed.priceSummary).toMatchObject({
-      extremePriceBrl: "R$ 184,90",
-      tiedCount: 2,
-    });
   });
 
-  it("defends against stopword-only query strings (e.g. 'vinil mais caro da loja') and routes to pure SQL findByFilters", async () => {
-    const deps = createDeps();
-    deps.catalog.findByFilters.mockResolvedValue([carolinePang, kaliUchis]);
-    const executor = new ChatToolExecutor(deps);
-
-    const outcome = await executor.execute(
-      {
-        function: {
-          name: CHAT_TOOL_NAMES.QUERY_CATALOG,
-          arguments: {
-            query: "vinil mais caro da loja",
-            sortBy: "price_desc",
-            format: "vinyl",
-          },
-        },
-      },
-      { userId: "user-1", userMessage: "Qual o vinil mais caro da loja?" },
-    );
-
-    expect(deps.catalog.findByFilters).toHaveBeenCalledWith({
-      filter: { sortBy: "price_desc", format: "vinyl" },
-      limit: 4,
-    });
-    expect(deps.catalog.findByTextMatch).not.toHaveBeenCalled();
-    expect(deps.catalog.searchHybrid).not.toHaveBeenCalled();
-    expect(deps.embedding.embed).not.toHaveBeenCalled();
-    expect(outcome.products).toEqual([carolinePang, kaliUchis]);
-  });
-
-  it("defends against English generic query strings (e.g. 'most expensive vinyl') and routes to pure SQL findByFilters", async () => {
-    const deps = createDeps();
-    deps.catalog.findByFilters.mockResolvedValue([carolinePang, kaliUchis]);
-    const executor = new ChatToolExecutor(deps);
-
-    const outcome = await executor.execute(
-      {
-        function: {
-          name: CHAT_TOOL_NAMES.QUERY_CATALOG,
-          arguments: {
-            query: "most expensive vinyl",
-            sortBy: "price_desc",
-            format: "vinyl",
-          },
-        },
-      },
-      { userId: "user-1", userMessage: "Qual o vinil mais caro da loja?" },
-    );
-
-    expect(deps.catalog.findByFilters).toHaveBeenCalledWith({
-      filter: { sortBy: "price_desc", format: "vinyl" },
-      limit: 4,
-    });
-    expect(deps.catalog.findByTextMatch).not.toHaveBeenCalled();
-    expect(deps.catalog.searchHybrid).not.toHaveBeenCalled();
-    expect(outcome.products).toEqual([carolinePang, kaliUchis]);
-  });
-
-  it("uses lexical search with filter first for artist/album queries and skips vector search when matched", async () => {
+  it("uses lexical search first for artist/album queries and skips vector search when matched", async () => {
     const deps = createDeps();
     deps.catalog.findByTextMatch.mockResolvedValue([kaliUchis]);
     const executor = new ChatToolExecutor(deps);
@@ -264,14 +198,14 @@ describe("ChatToolExecutor", () => {
       { sortBy: "price_asc" },
     );
     expect(deps.embedding.embed).not.toHaveBeenCalled();
-    expect(deps.catalog.searchHybrid).not.toHaveBeenCalled();
+    expect(deps.catalog.searchByVector).not.toHaveBeenCalled();
     expect(outcome.products).toEqual([kaliUchis]);
   });
 
-  it("falls back to semantic searchHybrid when lexical search finds no matches", async () => {
+  it("falls back to vector-only searchByVector when lexical search finds no matches", async () => {
     const deps = createDeps();
     deps.catalog.findByTextMatch.mockResolvedValue([]);
-    deps.catalog.searchHybrid.mockResolvedValue([carolinePang]);
+    deps.catalog.searchByVector.mockResolvedValue([carolinePang]);
     const executor = new ChatToolExecutor(deps);
 
     const outcome = await executor.execute(
@@ -285,11 +219,10 @@ describe("ChatToolExecutor", () => {
     );
 
     expect(deps.embedding.embed).toHaveBeenCalledWith(
-      ["search_query: pop eletrônico etéreo"],
+      ["pop eletrônico etéreo"],
       undefined,
     );
-    expect(deps.catalog.searchHybrid).toHaveBeenCalledWith({
-      query: "pop eletrônico etéreo",
+    expect(deps.catalog.searchByVector).toHaveBeenCalledWith({
       queryEmbedding: [0.1, 0.2, 0.3],
       filter: {},
       minVectorSimilarity: 0.55,
@@ -300,17 +233,7 @@ describe("ChatToolExecutor", () => {
 
   it("excludes purchased, wishlist, and cart items on personalized recommendations", async () => {
     const deps = createDeps();
-    deps.knowledgeRetriever.searchSimilar.mockResolvedValue([
-      {
-        id: "chunk-owned",
-        sourceType: "product",
-        sourceId: carolinePang.id,
-        title: "Pang",
-        content: "Pang",
-        metadata: { productId: carolinePang.id },
-        similarity: 0.9,
-      },
-    ]);
+    deps.catalog.searchByVector.mockResolvedValue([]);
     deps.catalog.findRecommendations.mockResolvedValue([kaliUchis]);
     const executor = new ChatToolExecutor(deps);
 
@@ -324,6 +247,13 @@ describe("ChatToolExecutor", () => {
       { userId: "user-1", userMessage: "Me recomenda um vinil pra mim" },
     );
 
+    expect(deps.catalog.searchByVector).toHaveBeenCalledWith({
+      queryEmbedding: [0.1, 0.2, 0.3],
+      filter: { inStockOnly: true },
+      excludeProductIds: [carolinePang.id, akinaBest.id, markRonson.id],
+      minVectorSimilarity: 0.55,
+      limit: 4,
+    });
     expect(deps.catalog.findRecommendations).toHaveBeenCalledWith({
       excludeProductIds: [carolinePang.id, akinaBest.id, markRonson.id],
       preferredGenres: ["Art Pop"],
@@ -355,8 +285,6 @@ describe("ChatToolExecutor", () => {
       minSimilarity: 0.45,
       maxPerSource: 2,
     });
-    expect(outcome.status).toBe("ok");
-    expect(outcome.resultCount).toBe(1);
     expect(outcome.sources).toEqual([
       {
         id: "rag-delivery",
@@ -394,10 +322,7 @@ describe("ChatToolExecutor", () => {
         minSimilarity: 0.45,
         maxPerSource: 2,
       });
-      expect(outcome.status).toBe("ok");
-      expect(outcome.resultCount).toBe(1);
       expect(outcome.sources).toHaveLength(1);
-      expect(JSON.parse(outcome.content)).toMatchObject({ totalReturned: 1 });
     } finally {
       warnSpy.mockRestore();
     }
@@ -436,7 +361,7 @@ describe("ChatToolExecutor", () => {
     });
   });
 
-  it("returns structured error JSON without throwing for unknown tools or DB failures", async () => {
+  it("returns structured error JSON without throwing for unknown tools, DB failures, or aborted signals", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const deps = createDeps();
@@ -447,9 +372,9 @@ describe("ChatToolExecutor", () => {
         { function: { name: "delete_database", arguments: {} } },
         { userId: "user-1", userMessage: "Oi" },
       );
-      expect(JSON.parse(unknown.content)).toHaveProperty("error");
-      expect(unknown.status).toBe("error");
-      expect(unknown.errorMessage).toContain("delete_database");
+      expect(JSON.parse(unknown.content)).toMatchObject({
+        error: expect.stringContaining("delete_database"),
+      });
 
       const failed = await executor.execute(
         {
@@ -461,9 +386,17 @@ describe("ChatToolExecutor", () => {
         { userId: "user-1", userMessage: "Mais barato" },
       );
       expect(JSON.parse(failed.content)).toHaveProperty("error");
-      expect(failed.status).toBe("error");
-      expect(failed.errorMessage).toBe("DB down");
       expect(warnSpy).toHaveBeenCalled();
+
+      const controller = new AbortController();
+      controller.abort();
+      const aborted = await executor.execute(
+        { function: { name: CHAT_TOOL_NAMES.GET_MY_ORDERS, arguments: {} } },
+        { userId: "user-1", userMessage: "Meus pedidos" },
+        controller.signal,
+      );
+      expect(JSON.parse(aborted.content)).toEqual({ aborted: true });
+      expect(deps.userContext.getOrders).not.toHaveBeenCalled();
     } finally {
       warnSpy.mockRestore();
     }

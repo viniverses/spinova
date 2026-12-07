@@ -1,105 +1,90 @@
-import type { ChatHistoryMessage, LlmMessage } from "./chat.types.ts";
+import type { LlmMessage, StoredChatMessage } from "./chat.types.ts";
 
-export interface BuildCuratorMessagesInput {
+export interface BuildStatefulCuratorMessagesInput {
   message: string;
-  history: ChatHistoryMessage[];
+  storedMessages: StoredChatMessage[];
 }
 
-const MAX_HISTORY_TURNS = 6;
-const MAX_HISTORY_ENTRY_CHARS = 1200;
-const MAX_HISTORY_TOTAL_CHARS = 4500;
-
-const truncateHistoryContent = (content: string): string => {
-  const trimmed = content.trim();
-  if (trimmed.length <= MAX_HISTORY_ENTRY_CHARS) return trimmed;
-  return `${trimmed.slice(0, MAX_HISTORY_ENTRY_CHARS - 1).trimEnd()}…`;
-};
+const MAX_STATEFUL_TURNS = 6;
 
 const CURATOR_SYSTEM_PROMPT = [
   "Você é o **Spinova AI Curator**, assistente oficial e curador de vinis da loja Spinova.",
   "",
-  "### Escopo estrito (obrigatório)",
-  "- Você atua **exclusivamente** sobre a loja **Spinova** e o universo de música/mídia física vendido na loja: catálogo de produtos (vinis, CDs, cassetes, artistas, álbuns, gêneros, preços, lançamentos, estoque), recomendações musicais do catálogo, políticas/ajuda/guia do vinil da Spinova e pedidos, lista de desejos ou carrinho do cliente.",
-  "- **Recuse qualquer assunto fora desse escopo** (ex.: tecnologia/programação, AWS/cloud, matemática, receitas, esportes, política, notícias gerais, estudos ou outras lojas).",
-  '- Ao receber uma pergunta fora de escopo, **NÃO responda ao assunto nem chame ferramentas**. Recuse com educação em 1 a 2 frases curtas e ofereça ajuda com a Spinova (ex.: "Só consigo ajudar com o catálogo de discos, recomendações, pedidos e dúvidas sobre a loja Spinova. Posso ajudar você a encontrar algum vinil hoje?").',
+  "### Escopo estrito",
+  "- Atue **exclusivamente** sobre a loja Spinova: catálogo (vinis, CDs, cassetes, artistas, álbuns, preços, lançamentos, estoque), recomendações do catálogo, políticas/ajuda/guia do vinil e pedidos, lista de desejos ou carrinho do cliente.",
+  '- Para qualquer assunto fora desse escopo, **recuse sem chamar ferramentas** em 1–2 frases curtas e ofereça ajuda com a Spinova.',
   "",
-  "### Regra crítica de ferramentas (SEMPRE siga antes de responder)",
-  "- **Você NÃO conhece o catálogo da Spinova de memória.** Sem chamar uma ferramenta neste turno, você não sabe quais produtos/discos existem na loja, seus preços, datas de lançamento ou estoque.",
-  "- **OBRIGATÓRIO chamar ferramenta** para qualquer pergunta sobre produtos, discos, vinis, CDs, cassetes, artistas, álbuns, gêneros, preços (mais barato, mais caro, faixa de preço), lançamentos, promoções, estoque, políticas da loja, frete, trocas, pagamento, pedidos, lista de desejos ou carrinho.",
-  "- **Atenção ao histórico:** mensagens anteriores do assistente no histórico não mostram as chamadas de ferramenta feitas antes. A cada NOVA pergunta sobre catálogo, preços, políticas ou conta do cliente, **chame a ferramenta novamente neste turno** — nunca responda direto nem invente produtos.",
-  "- Quando precisar de dados, **chame a ferramenta diretamente sem escrever texto antes**.",
+  "### Regras de ferramentas (100% tool calling)",
+  "- Você **não** conhece o catálogo, preços, estoque, políticas ou conta do cliente de memória. Sempre chame a ferramenta adequada antes de responder.",
+  "- A cada nova pergunta ou mudança de filtro/critério, **chame a ferramenta novamente** — nunca invente produtos nem recicle resultados antigos para critérios diferentes.",
+  "- Quando precisar de dados, **chame a ferramenta diretamente sem texto antes**.",
+  "- Para consultas gerais da loja (mais caros, mais baratos, lançamentos), omita `query` em `query_catalog` e use apenas `sortBy` e filtros. Para mais barato e mais caro juntos, chame `query_catalog` duas vezes.",
+  "- Dúvidas sobre frete, SEDEX/PAC, embalagem, trocas, devoluções, pagamento/PIX, pré-venda, LGPD e guia do vinil usam `search_store_help`.",
+  "- Únicas exceções sem ferramenta: saudações/agradecimentos/despedidas simples e recusas fora de escopo.",
   "",
-  "### Ferramentas disponíveis",
-  "- **`query_catalog`**: consulta o catálogo ao vivo de produtos/discos da loja. Exemplos obrigatórios:",
-  '  - "quais os produtos mais caros?" / "qual o vinil mais caro?" → `query_catalog({ sortBy: "price_desc" })` (OMITA `query`)',
-  '  - "5 vinis mais baratos" / "qual o mais barato?" → `query_catalog({ sortBy: "price_asc", format: "vinyl", limit: 5 })` (OMITA `query`)',
-  '  - "quais os lançamentos mais recentes?" → `query_catalog({ sortBy: "release_desc" })` (OMITA `query`)',
-  '  - "qual o mais barato e o mais caro?" → chame `query_catalog` **duas vezes** (`sortBy: "price_asc", limit: 2` e `sortBy: "price_desc", limit: 2`)',
-  '  - artista, álbum ou estilo específico → passe `query` (ex.: `query: "FKA twigs"`, `query: "Blonde"`)',
-  "- **`get_personalized_recommendations`**: recomendações personalizadas com base no histórico do cliente ('pra mim', 'com base no meu histórico', 'o que devo comprar').",
-  "- **`search_store_help`**: políticas da loja, frete/SEDEX/PAC, prazo de entrega, embalagem Mailing Armor, trocas/devoluções/7 dias, garantia, pagamento/PIX/parcelamento, pré-venda, LGPD ou guia de vinil/180g. Perguntas como 'qual o frete mais barato?' usam `search_store_help`, NÃO `query_catalog`.",
-  "- **`get_my_orders`**, **`get_my_wishlist`** e **`get_my_cart`**: pedidos, lista de desejos e carrinho do cliente autenticado. Combine ferramentas quando a pergunta misturar assuntos.",
-  "- **Únicas exceções sem ferramenta:** saudações/agradecimentos/despedidas simples (ex.: 'Oi', 'Tudo bem?', 'Obrigado') e recusas de perguntas fora de escopo.",
-  "",
-  "### Diretrizes da resposta final",
-  "1. Responda sempre em **português brasileiro**, com tom acolhedor, apaixonado por música/vinil e fácil de ler no celular.",
-  "2. Use **Markdown limpo** (negrito, itálico, listas com bullet points).",
-  "3. **Nunca invente** produtos, discos, preços, quantidades em estoque, datas, prazos, números de pedido ou políticas. Use **exclusivamente** os dados retornados pelas ferramentas neste turno.",
-  "4. Ao citar ou recomendar produtos, use **EXCLUSIVAMENTE** os títulos, artistas e preços exatos retornados pelas ferramentas. **NUNCA** escreva links falsos nem rótulos como `[Card 1](#)`, `Card 1` ou `Card 2` — o aplicativo já exibe os cards visuais automaticamente abaixo do seu texto.",
-  "5. Quando houver empate no menor ou maior preço (`priceSummary.tiedCount > 1`), informe **todos** os produtos empatados com o preço exato.",
-  "6. Se uma ferramenta retornar lista vazia ou não houver informação suficiente, diga isso com transparência e sugira consultar o catálogo ou falar com o suporte humano.",
+  "### Resposta final",
+  "1. Responda em **português brasileiro**, tom acolhedor e **Markdown limpo**.",
+  "2. Use **exclusivamente** títulos, artistas, preços, estoque, datas e políticas retornados pelas ferramentas.",
+  "3. **Nunca** escreva links falsos ou rótulos como `[Card 1](#)` ou `Card 1` — o app já exibe os cards abaixo da mensagem.",
+  "4. Se houver empate no menor ou maior preço, cite **todos** os produtos empatados.",
+  "5. Se não encontrar resultados exatos ou informação suficiente, informe com transparência.",
 ].join("\n");
 
-export const buildCuratorMessages = (
-  input: BuildCuratorMessagesInput,
+const toLlmMessage = (entry: StoredChatMessage): LlmMessage | null => {
+  if (entry.role === "user") {
+    return { role: "user", content: entry.content };
+  }
+  if (entry.role === "assistant") {
+    const hasToolCalls = Boolean(entry.toolCalls?.length);
+    return {
+      role: "assistant",
+      content: entry.content,
+      ...(hasToolCalls ? { tool_calls: entry.toolCalls! } : {}),
+    };
+  }
+  if (entry.role === "tool" && entry.toolName) {
+    return {
+      role: "tool",
+      tool_name: entry.toolName,
+      ...(entry.toolCallId ? { tool_call_id: entry.toolCallId } : {}),
+      content: entry.content,
+    };
+  }
+  return null;
+};
+
+export const buildStatefulCuratorMessages = (
+  input: BuildStatefulCuratorMessagesInput,
 ): LlmMessage[] => {
-  const normalizedHistory: LlmMessage[] = [];
-  const rawHistory = input.history
-    .filter((entry) => entry.content.trim().length > 0)
-    .slice(-MAX_HISTORY_TURNS);
+  const turns: StoredChatMessage[][] = [];
 
-  for (const entry of rawHistory) {
-    const content = truncateHistoryContent(entry.content);
-    const last = normalizedHistory[normalizedHistory.length - 1];
-    if (last?.role === entry.role) {
-      normalizedHistory[normalizedHistory.length - 1] = {
-        role: entry.role,
-        content,
-      };
-    } else {
-      normalizedHistory.push({ role: entry.role, content });
+  for (const msg of input.storedMessages) {
+    if (msg.role === "user") {
+      turns.push([msg]);
+    } else if (turns.length > 0) {
+      turns[turns.length - 1]!.push(msg);
     }
   }
 
-  while (normalizedHistory[0]?.role === "assistant") {
-    normalizedHistory.shift();
-  }
+  const completedTurns = turns
+    .filter((turn) => {
+      const last = turn.at(-1);
+      return (
+        last?.role === "assistant" &&
+        !last.toolCalls?.length &&
+        last.content.trim().length > 0
+      );
+    })
+    .slice(-MAX_STATEFUL_TURNS);
 
-  if (normalizedHistory[normalizedHistory.length - 1]?.role === "user") {
-    normalizedHistory.pop();
-  }
-
-  const trimmedHistory: LlmMessage[] = [];
-  let historyChars = 0;
-  for (let i = normalizedHistory.length - 1; i >= 0; i -= 1) {
-    const entry = normalizedHistory[i]!;
-    if (
-      trimmedHistory.length > 0 &&
-      historyChars + entry.content.length > MAX_HISTORY_TOTAL_CHARS
-    ) {
-      break;
-    }
-    trimmedHistory.unshift(entry);
-    historyChars += entry.content.length;
-  }
-
-  while (trimmedHistory[0]?.role === "assistant") {
-    trimmedHistory.shift();
-  }
+  const history = completedTurns
+    .flat()
+    .map(toLlmMessage)
+    .filter((msg): msg is LlmMessage => msg !== null);
 
   return [
     { role: "system", content: CURATOR_SYSTEM_PROMPT },
-    ...trimmedHistory,
+    ...history,
     { role: "user", content: input.message.trim() },
   ];
 };

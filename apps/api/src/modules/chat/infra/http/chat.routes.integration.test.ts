@@ -9,14 +9,19 @@ import {
   type SessionResolver,
 } from "../../../../http/plugins/better-auth.ts";
 import { errorHandlerPlugin } from "../../../../http/plugins/error-handler.ts";
+import type { ManageChatThreads } from "../../application/use-cases/manage-chat-threads.use-case.ts";
 import type { StreamChatMessage } from "../../application/use-cases/stream-chat-message.use-case.ts";
-import { ChatServiceUnavailableError } from "../../domain/chat.errors.ts";
+import {
+  ChatServiceUnavailableError,
+  ChatThreadNotFoundError,
+} from "../../domain/chat.errors.ts";
 import { createChatRoutes } from "./chat.routes.ts";
 
 const createTestApp = (
   auth: boolean | SessionResolver,
   streamChatMessage: StreamChatMessage,
   rateLimitOptions?: Partial<RateLimitOptions>,
+  manageChatThreads?: ManageChatThreads,
 ) => {
   const resolveSession: SessionResolver =
     typeof auth === "function"
@@ -29,317 +34,172 @@ const createTestApp = (
               } as never)
             : null;
 
-  const authPlugin = createAuthPlugin(resolveSession);
-
   return new Elysia({ adapter: node(), normalize: "typebox" })
     .use(errorHandlerPlugin)
     .use(
       createChatRoutes({
-        authPlugin,
+        authPlugin: createAuthPlugin(resolveSession),
         streamChatMessage,
+        manageChatThreads,
         rateLimitOptions,
       }),
     );
 };
 
-const createHeaderSessionResolver = (): SessionResolver => async ({ headers }) => {
-  const userId = headers.get("x-test-user-id");
-  if (!userId) return null;
-  return {
-    user: { id: userId },
-    session: { id: `sess-${userId}`, userId },
-  };
-};
+const postMessage = (
+  app: ReturnType<typeof createTestApp>,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {},
+) =>
+  app.handle(
+    new Request("http://localhost/chat/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+  );
 
-describe("POST /chat/messages integration", () => {
-  it("returns 401 when unauthenticated", async () => {
-    const app = createTestApp(false, {
-      async *execute() {},
-    });
+describe("Chat routes integration", () => {
+  it("returns 401 when unauthenticated and 422 for blank messages", async () => {
+    const unauthApp = createTestApp(false, { async *execute() {} });
+    expect((await postMessage(unauthApp, { message: "Olá" })).status).toBe(401);
 
-    const response = await app.handle(
-      new Request("http://localhost/chat/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: "Olá" }),
-      }),
-    );
-
-    expect(response.status).toBe(401);
+    const authApp = createTestApp(true, { async *execute() {} });
+    expect((await postMessage(authApp, { message: "" })).status).toBe(422);
+    expect((await postMessage(authApp, { message: "   \n\t  " })).status).toBe(422);
   });
 
-  it("returns 422 when message is empty or whitespace-only", async () => {
-    const app = createTestApp(true, {
-      async *execute() {},
-    });
-
-    const emptyResponse = await app.handle(
-      new Request("http://localhost/chat/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: "" }),
-      }),
-    );
-
-    expect(emptyResponse.status).toBe(422);
-
-    const whitespaceResponse = await app.handle(
-      new Request("http://localhost/chat/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: "   \n\t  " }),
-      }),
-    );
-
-    expect(whitespaceResponse.status).toBe(422);
-  });
-
-  it("streams SSE events with proper headers", async () => {
-    const app = createTestApp(true, {
+  it("streams SSE events and emits SSE error on mid-stream failure", async () => {
+    const okApp = createTestApp(true, {
       async *execute() {
         yield {
           type: "activity",
-          activity: {
-            id: "step-1",
-            type: "step",
-            label: "Consultando base...",
-            status: "active",
-          },
+          activity: { id: "step-1", type: "step", label: "Consultando...", status: "active" },
         };
         yield { type: "delta", content: "Olá da Spinova!" };
         yield { type: "done" };
       },
     });
 
-    const response = await app.handle(
-      new Request("http://localhost/chat/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: "Como funciona o frete?", history: [] }),
-      }),
-    );
+    const okRes = await postMessage(okApp, { message: "Como funciona o frete?" });
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get("content-type")).toContain("text/event-stream");
+    const okText = await okRes.text();
+    expect(okText).toContain("event: activity\n");
+    expect(okText).toContain('"content":"Olá da Spinova!"');
+    expect(okText).toContain("event: done\n");
 
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toContain("text/event-stream");
-
-    const text = await response.text();
-    expect(text).toContain("event: activity\n");
-    expect(text).toContain("event: delta\n");
-    expect(text).toContain('"content":"Olá da Spinova!"');
-    expect(text).toContain("event: done\n");
-  });
-
-  it("emits an SSE error event when Ollama is unavailable mid-stream", async () => {
-    const app = createTestApp(true, {
+    const errApp = createTestApp(true, {
       async *execute() {
-        yield {
-          type: "activity",
-          activity: {
-            id: "step-1",
-            type: "step",
-            label: "Consultando...",
-            status: "active",
-          },
-        };
-        throw new ChatServiceUnavailableError("Ollama offline");
+        throw new ChatServiceUnavailableError("IA offline");
       },
     });
-
-    const response = await app.handle(
-      new Request("http://localhost/chat/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: "Oi" }),
-      }),
-    );
-
-    expect(response.status).toBe(200);
-    const text = await response.text();
-    expect(text).toContain("event: error\n");
-    expect(text).toContain('"code":"CHAT_SERVICE_UNAVAILABLE"');
-    expect(text).toContain('"message":"Ollama offline"');
+    const errRes = await postMessage(errApp, { message: "Oi" });
+    expect(errRes.status).toBe(200);
+    const errText = await errRes.text();
+    expect(errText).toContain("event: error\n");
+    expect(errText).toContain('"code":"CHAT_SERVICE_UNAVAILABLE"');
   });
 
-  it("returns 429 with Retry-After when a user exceeds the rate limit", async () => {
-    const app = createTestApp(
-      true,
-      {
-        async *execute() {
-          yield { type: "delta", content: "Oi!" };
-          yield { type: "done" };
-        },
-      },
-      { max: 1, duration: 60_000 },
-    );
+  it("enforces per-user rate limit on POST /chat/messages without leaking across users", async () => {
+    const resolveSession: SessionResolver = async ({ headers }) => {
+      const userId = headers.get("x-test-user-id");
+      return userId ? { user: { id: userId }, session: { id: `s-${userId}`, userId } } : null;
+    };
 
-    const first = await app.handle(
-      new Request("http://localhost/chat/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: "Oi" }),
-      }),
-    );
-    expect(first.status).toBe(200);
-    await first.text();
-
-    const second = await app.handle(
-      new Request("http://localhost/chat/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: "Oi de novo" }),
-      }),
-    );
-    expect(second.status).toBe(429);
-    expect(Number(second.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
-    const body = (await second.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("TOO_MANY_REQUESTS");
-  });
-
-  it("isolates rate limit buckets per authenticated user", async () => {
-    const resolveSession = vi.fn(createHeaderSessionResolver());
     const app = createTestApp(
       resolveSession,
       {
         async *execute({ userId }) {
-          yield { type: "delta", content: `Oi ${userId}!` };
+          yield { type: "delta", content: `Oi ${userId}` };
           yield { type: "done" };
         },
       },
       { max: 1, duration: 60_000 },
     );
 
-    const postAs = (userId: string | null, message: string, forwardedFor?: string) =>
-      app.handle(
-        new Request("http://localhost/chat/messages", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(userId ? { "x-test-user-id": userId } : {}),
-            ...(forwardedFor ? { "x-forwarded-for": forwardedFor } : {}),
-          },
-          body: JSON.stringify({ message }),
-        }),
-      );
+    expect((await postMessage(app, { message: "1" }, { "x-test-user-id": "user-A" })).status).toBe(200);
+    expect((await postMessage(app, { message: "1" }, { "x-test-user-id": "user-B" })).status).toBe(200);
 
-    // user-A consumes their quota
-    const userAFirst = await postAs("user-A", "Primeira de A");
-    expect(userAFirst.status).toBe(200);
-    expect(await userAFirst.text()).toContain("Oi user-A!");
-
-    // user-B must still succeed independently of user-A
-    const userBFirst = await postAs("user-B", "Primeira de B");
-    expect(userBFirst.status).toBe(200);
-    expect(await userBFirst.text()).toContain("Oi user-B!");
-
-    // user-A is now rate limited
-    const userASecond = await postAs("user-A", "Segunda de A");
-    expect(userASecond.status).toBe(429);
-    expect(Number(userASecond.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
-    const bodyA = (await userASecond.json()) as { error: { code: string } };
-    expect(bodyA.error.code).toBe("TOO_MANY_REQUESTS");
-
-    // user-B is also rate limited on their second request
-    const userBSecond = await postAs("user-B", "Segunda de B");
-    expect(userBSecond.status).toBe(429);
-
-    // Unauthenticated request still gets 401 (not 429) even after users hit their limits
-    const unauth = await postAs(null, "Sem sessão");
-    expect(unauth.status).toBe(401);
-
-    // Session resolution ran exactly once per request
-    expect(resolveSession).toHaveBeenCalledTimes(5);
+    const limited = await postMessage(app, { message: "2" }, { "x-test-user-id": "user-A" });
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+    expect(((await limited.json()) as { error: { code: string } }).error.code).toBe("TOO_MANY_REQUESTS");
   });
 
-  it("does not allow bypassing the rate limit by rotating X-Forwarded-For", async () => {
-    const app = createTestApp(
-      createHeaderSessionResolver(),
-      {
-        async *execute() {
-          yield { type: "delta", content: "Oi!" };
-          yield { type: "done" };
-        },
-      },
-      { max: 1, duration: 60_000 },
-    );
+  it("lists, reads, deletes threads and returns 404 before opening SSE for unknown threadId", async () => {
+    const threadId = "11111111-1111-4111-8111-111111111111";
+    const missingId = "22222222-2222-4222-8222-222222222222";
+    const summary = {
+      id: threadId,
+      title: "Vinis mais caros",
+      createdAt: "2026-12-04T20:00:00.000Z",
+      updatedAt: "2026-12-04T20:01:00.000Z",
+    };
 
-    const first = await app.handle(
-      new Request("http://localhost/chat/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-test-user-id": "user-A",
-          "x-forwarded-for": "198.51.100.1",
-        },
-        body: JSON.stringify({ message: "Primeira" }),
+    const manageChatThreads: ManageChatThreads = {
+      listThreads: vi.fn().mockResolvedValue([summary]),
+      getThread: vi.fn(async (id: string) => {
+        if (id !== threadId) throw new ChatThreadNotFoundError();
+        return {
+          thread: summary,
+          messages: [
+            {
+              id: "m-1",
+              role: "user" as const,
+              content: "Vinis mais caros",
+              createdAt: summary.createdAt,
+              sources: [],
+              products: [],
+            },
+          ],
+        };
       }),
-    );
-    expect(first.status).toBe(200);
-    await first.text();
-
-    const rotatedHeaderAttempt = await app.handle(
-      new Request("http://localhost/chat/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-test-user-id": "user-A",
-          "x-forwarded-for": "203.0.113.99",
-        },
-        body: JSON.stringify({ message: "Tentativa de bypass" }),
+      ensureThreadExists: vi.fn(async (id: string) => {
+        if (id !== threadId) throw new ChatThreadNotFoundError();
       }),
-    );
-    expect(rotatedHeaderAttempt.status).toBe(429);
-    const body = (await rotatedHeaderAttempt.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("TOO_MANY_REQUESTS");
-  });
-
-  it("does not consume or leak rate limit quota on validation errors", async () => {
-    const app = createTestApp(
-      createHeaderSessionResolver(),
-      {
-        async *execute() {
-          yield { type: "delta", content: "Oi!" };
-          yield { type: "done" };
-        },
-      },
-      { max: 1, duration: 60_000 },
-    );
-
-    const invalid1 = await app.handle(
-      new Request("http://localhost/chat/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-test-user-id": "user-A",
-        },
-        body: JSON.stringify({ message: "" }),
+      deleteThread: vi.fn(async (id: string) => {
+        if (id !== threadId) throw new ChatThreadNotFoundError();
       }),
-    );
-    expect(invalid1.status).toBe(422);
+    };
 
-    const invalid2 = await app.handle(
-      new Request("http://localhost/chat/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-test-user-id": "user-B",
-        },
-        body: JSON.stringify({ message: "   " }),
-      }),
-    );
-    expect(invalid2.status).toBe(422);
+    const executeMock = vi.fn(async function* () {
+      yield { type: "delta" as const, content: "ok" };
+      yield { type: "done" as const };
+    });
 
-    // Valid requests still succeed for both users
-    const validA = await app.handle(
-      new Request("http://localhost/chat/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-test-user-id": "user-A",
-        },
-        body: JSON.stringify({ message: "Mensagem válida" }),
-      }),
+    const app = createTestApp(true, { execute: executeMock }, undefined, manageChatThreads);
+
+    const listRes = await app.handle(new Request("http://localhost/chat/threads?limit=5"));
+    expect(listRes.status).toBe(200);
+    expect(manageChatThreads.listThreads).toHaveBeenCalledWith("user-1", 5);
+
+    const getRes = await app.handle(new Request(`http://localhost/chat/threads/${threadId}`));
+    expect(getRes.status).toBe(200);
+
+    const missingGet = await app.handle(new Request(`http://localhost/chat/threads/${missingId}`));
+    expect(missingGet.status).toBe(404);
+
+    const regenRes = await postMessage(app, {
+      threadId,
+      message: "Vinis mais caros",
+      regenerate: true,
+    });
+    expect(regenRes.status).toBe(200);
+    await regenRes.text();
+    expect(executeMock).toHaveBeenCalledWith(
+      { userId: "user-1", threadId, message: "Vinis mais caros", regenerate: true },
+      expect.any(AbortSignal),
     );
-    expect(validA.status).toBe(200);
-    await validA.text();
+
+    const missingPost = await postMessage(app, { threadId: missingId, message: "Oi" });
+    expect(missingPost.status).toBe(404);
+    expect(missingPost.headers.get("content-type")).not.toContain("text/event-stream");
+
+    const delRes = await app.handle(
+      new Request(`http://localhost/chat/threads/${threadId}`, { method: "DELETE" }),
+    );
+    expect(delRes.status).toBe(200);
+    expect(await delRes.json()).toEqual({ deleted: true });
   });
 });

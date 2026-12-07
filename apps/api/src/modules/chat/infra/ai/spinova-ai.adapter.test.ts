@@ -9,11 +9,9 @@ describe("SpinovaAiAdapter", () => {
     const adapter = new SpinovaAiAdapter({
       embed: vi.fn().mockRejectedValue(
         new AiProviderError("Connection refused", {
-          provider: "ollama",
           code: "UNAVAILABLE",
         }),
       ),
-      streamChat: vi.fn(),
       streamChatTurn: vi.fn(),
     });
 
@@ -25,7 +23,6 @@ describe("SpinovaAiAdapter", () => {
   it("streams delta and tool_calls chunks and maps TIMEOUT code to timeout message", async () => {
     const adapter = new SpinovaAiAdapter({
       embed: vi.fn(),
-      streamChat: vi.fn(),
       streamChatTurn: vi.fn().mockImplementation(async function* () {
         yield {
           type: "tool_calls",
@@ -35,7 +32,6 @@ describe("SpinovaAiAdapter", () => {
         } satisfies AiChatStreamChunk;
         yield { type: "delta", content: "Olá " } satisfies AiChatStreamChunk;
         throw new AiProviderError("Idle timeout", {
-          provider: "ollama",
           code: "TIMEOUT",
         });
       }),

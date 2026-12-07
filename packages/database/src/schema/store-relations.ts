@@ -5,6 +5,8 @@ import { albums } from "./catalog/albums.ts";
 import { artists } from "./catalog/artists.ts";
 import { cartItems } from "./cart/cart-items.ts";
 import { carts } from "./cart/carts.ts";
+import { chatMessages } from "./chat/chat-messages.ts";
+import { chatThreads } from "./chat/chat-threads.ts";
 import { categories } from "./catalog/categories.ts";
 import { coupons } from "./promotion/coupons.ts";
 import { featuredItems } from "./featured/featured-items.ts";
@@ -219,5 +221,20 @@ export const productTagRelations = relations(productTags, ({ one }) => ({
   product: one(products, {
     fields: [productTags.productId],
     references: [products.id],
+  }),
+}));
+
+export const chatThreadRelations = relations(chatThreads, ({ many, one }) => ({
+  user: one(user, {
+    fields: [chatThreads.userId],
+    references: [user.id],
+  }),
+  messages: many(chatMessages),
+}));
+
+export const chatMessageRelations = relations(chatMessages, ({ one }) => ({
+  thread: one(chatThreads, {
+    fields: [chatMessages.threadId],
+    references: [chatThreads.id],
   }),
 }));

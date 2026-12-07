@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { createOllamaClient } from "@spinova/ai";
+import { createAiClient, resolveAiClientConfig } from "@spinova/ai";
 import { getAllHelpTopics } from "@spinova/content";
 import {
   KNOWLEDGE_EMBEDDING_DIMENSIONS,
@@ -31,8 +31,7 @@ interface ChunkDraft {
 
 const EMBED_BATCH_SIZE = 20;
 const DELETE_BATCH_SIZE = 500;
-const CONTENT_HASH_VERSION = 1;
-const EMBED_DOCUMENT_PREFIX = "search_document: ";
+const CONTENT_HASH_VERSION = 2;
 
 const computeContentHash = (chunk: ChunkDraft, embedModel: string): string =>
   createHash("sha256")
@@ -40,7 +39,6 @@ const computeContentHash = (chunk: ChunkDraft, embedModel: string): string =>
       JSON.stringify({
         version: CONTENT_HASH_VERSION,
         embedModel,
-        embedPrefix: EMBED_DOCUMENT_PREFIX,
         sourceType: chunk.sourceType,
         sourceId: chunk.sourceId,
         title: chunk.title,
@@ -176,19 +174,20 @@ const buildProductChunks = async (): Promise<ChunkDraft[]> => {
 
 const run = async () => {
   const forceReindex = process.argv.includes("--force");
-  const ollama = createOllamaClient({
+  const aiConfig = resolveAiClientConfig({
     embedTimeoutMs: Math.max(env.OLLAMA_EMBED_TIMEOUT_MS, env.OLLAMA_TIMEOUT_MS),
   });
+  const aiClient = createAiClient(aiConfig);
 
   console.log(
-    `[rag:index] Connecting to Ollama at ${env.OLLAMA_BASE_URL} (embed model: ${env.OLLAMA_EMBED_MODEL}${forceReindex ? ", --force" : ""})`,
+    `[rag:index] Connecting to AI provider at ${aiConfig.baseUrl} (embed model: ${aiConfig.embedModel}${forceReindex ? ", --force" : ""})`,
   );
 
   const helpChunks = buildHelpChunks();
   const productChunks = await buildProductChunks();
   const allChunks = [...helpChunks, ...productChunks].map((chunk) => ({
     ...chunk,
-    contentHash: computeContentHash(chunk, env.OLLAMA_EMBED_MODEL),
+    contentHash: computeContentHash(chunk, aiConfig.embedModel),
   }));
 
   console.log(
@@ -225,13 +224,11 @@ const run = async () => {
     offset += EMBED_BATCH_SIZE
   ) {
     const batch = chunksToIndex.slice(offset, offset + EMBED_BATCH_SIZE);
-    const embeddings = await ollama.embed(
-      batch.map((item) => `${EMBED_DOCUMENT_PREFIX}${item.content}`),
-    );
+    const embeddings = await aiClient.embed(batch.map((item) => item.content));
 
     if (embeddings.length !== batch.length) {
       throw new Error(
-        `Expected ${batch.length} embeddings from Ollama, received ${embeddings.length}.`,
+        `Expected ${batch.length} embeddings from AI provider, received ${embeddings.length}.`,
       );
     }
 
@@ -239,7 +236,7 @@ const run = async () => {
       const embedding = embeddings[i]!;
       if (embedding.length !== KNOWLEDGE_EMBEDDING_DIMENSIONS) {
         throw new Error(
-          `Embedding dimension mismatch: expected ${KNOWLEDGE_EMBEDDING_DIMENSIONS}, received ${embedding.length} from "${env.OLLAMA_EMBED_MODEL}".`,
+          `Embedding dimension mismatch: expected ${KNOWLEDGE_EMBEDDING_DIMENSIONS}, received ${embedding.length} from "${aiConfig.embedModel}".`,
         );
       }
 

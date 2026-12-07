@@ -52,18 +52,18 @@ describe("chat-tools", () => {
     }
   });
 
-  it("parses and coerces query_catalog arguments safely", () => {
+  it("parses query_catalog arguments safely with bounds and enum validation", () => {
     expect(
       parseQueryCatalogArgs({
         query: "  FKA twigs  ",
         sortBy: "price_asc",
         format: "vinyl",
         edition: "colored",
-        isImported: "true",
+        isImported: true,
         onSale: false,
-        inStockOnly: "true",
-        minPrice: "150,50",
-        maxPrice: "R$ 250",
+        inStockOnly: true,
+        minPrice: 150.5,
+        maxPrice: 250,
         limit: 99,
       }),
     ).toEqual({
@@ -99,7 +99,7 @@ describe("chat-tools", () => {
     expect(parseRecommendationsArgs({ genreOrMood: "jazz", limit: 10 })).toEqual(
       {
         genreOrMood: "jazz",
-        limit: 4,
+        limit: 6,
       },
     );
     expect(parseSearchHelpArgs({}, "Qual o prazo de entrega?")).toEqual({
@@ -107,62 +107,7 @@ describe("chat-tools", () => {
     });
   });
 
-  it("formats catalog tool results with explicit priceSummary and tie detection", () => {
-    const cheapestTieA = makeProduct({
-      id: "prod-1",
-      title: "BEST",
-      artist: { id: "art-1", name: "Akina Nakamori", slug: "akina-nakamori" },
-      price: "184.90",
-    });
-    const cheapestTieB = makeProduct({
-      id: "prod-2",
-      title: "Late Night Feelings",
-      artist: { id: "art-2", name: "Mark Ronson", slug: "mark-ronson" },
-      price: "184.90",
-    });
-    const third = makeProduct({
-      id: "prod-3",
-      title: "Timely!!",
-      artist: { id: "art-3", name: "Anri", slug: "anri" },
-      price: "185.90",
-    });
-
-    const parsed = JSON.parse(
-      formatCatalogToolResult({
-        products: [cheapestTieA, cheapestTieB, third],
-        sortBy: "price_asc",
-        filter: { sortBy: "price_asc", format: "vinyl" },
-      }),
-    ) as {
-      totalReturned: number;
-      priceSummary: {
-        extremeLabel: string;
-        extremePriceBrl: string;
-        tiedCount: number;
-        tiedProducts: string[];
-      };
-      products: Array<{ title: string; priceBrl: string }>;
-    };
-
-    expect(parsed.totalReturned).toBe(3);
-    expect(parsed.priceSummary).toEqual({
-      extremeLabel: "Menor preço exato encontrado na consulta ao catálogo",
-      extremePriceBrl: "R$ 184,90",
-      tiedCount: 2,
-      tiedProducts: [
-        "BEST — Akina Nakamori",
-        "Late Night Feelings — Mark Ronson",
-      ],
-    });
-    expect(parsed.products[0]).toMatchObject({
-      title: "BEST",
-      priceBrl: "R$ 184,90",
-      stockQuantity: 8,
-      releaseDate: "1986-04-01",
-    });
-  });
-
-  it("exposes releaseDate and stockQuantity across catalog, recommendations, wishlist, and cart tool payloads", () => {
+  it("formats catalog and recommendation tool results with stockQuantity and releaseDate", () => {
     const blonde = makeProduct({
       id: "prod-blonde",
       title: "Blonde",
@@ -182,20 +127,22 @@ describe("chat-tools", () => {
     const catalogJson = JSON.parse(
       formatCatalogToolResult({
         products: [blonde, outOfStockNoDate],
-        sortBy: "release_desc",
-        filter: { sortBy: "release_desc" },
       }),
     ) as {
+      totalReturned: number;
       products: Array<{
         title: string;
+        priceBrl: string;
         stockQuantity: number;
         inStock: boolean;
         releaseDate?: string;
       }>;
     };
 
+    expect(catalogJson.totalReturned).toBe(2);
     expect(catalogJson.products[0]).toMatchObject({
       title: "Blonde",
+      priceBrl: "R$ 266,90",
       stockQuantity: 11,
       inStock: true,
       releaseDate: "2016-08-20",
@@ -211,13 +158,28 @@ describe("chat-tools", () => {
       formatRecommendationsToolResult({
         products: [blonde],
         userContext: null,
-        isGeneralFallback: true,
       }),
     ) as { products: Array<{ stockQuantity: number; releaseDate?: string }> };
     expect(recsJson.products[0]).toMatchObject({
       stockQuantity: 11,
       releaseDate: "2016-08-20",
     });
+  });
+
+  it("adds semantic fallback note when vector fallback was used", () => {
+    const semanticPayload = JSON.parse(
+      formatCatalogToolResult({
+        products: [makeProduct()],
+        query: "Abbey Road Beatles",
+        usedVectorFallback: true,
+      }),
+    ) as {
+      matchedBySemanticSimilarity?: boolean;
+      note?: string;
+    };
+
+    expect(semanticPayload.matchedBySemanticSimilarity).toBe(true);
+    expect(semanticPayload.note).toContain("aproximações semânticas");
   });
 
   it("formats orders, wishlist, and cart tool results clearly", () => {
@@ -302,23 +264,33 @@ describe("chat-tools", () => {
     expect(cartJson.totalItems).toBe(2);
     expect(cartJson.subtotalBrl).toBe("R$ 369,80");
     expect(cartJson.items[0]).toMatchObject({
+      inStock: true,
       stockQuantity: 8,
-      releaseDate: "1986-04-01",
     });
+
+    const unhydratedCartJson = JSON.parse(
+      formatCartToolResult({
+        cart: [
+          {
+            productId: "prod-missing",
+            title: "Missing LP",
+            artistName: "Unknown",
+            genre: null,
+            quantity: 1,
+            price: "199.90",
+          },
+        ],
+        hydratedProducts: [],
+      }),
+    ) as { items: Array<Record<string, unknown>> };
+    expect(unhydratedCartJson.items[0]).not.toHaveProperty("inStock");
   });
 
-  it("returns contextual Portuguese activity labels for tool calls", () => {
-    expect(
-      getToolActivityLabel(CHAT_TOOL_NAMES.QUERY_CATALOG, {
-        sortBy: "price_asc",
-      }).active,
-    ).toContain("menor preço");
-    expect(
-      getToolActivityLabel(CHAT_TOOL_NAMES.QUERY_CATALOG, {
-        sortBy: "price_desc",
-      }).active,
-    ).toContain("maior preço");
-    expect(getToolActivityLabel(CHAT_TOOL_NAMES.GET_MY_CART, {}).active).toContain(
+  it("returns Portuguese activity labels for tool calls", () => {
+    expect(getToolActivityLabel(CHAT_TOOL_NAMES.QUERY_CATALOG).active).toContain(
+      "catálogo",
+    );
+    expect(getToolActivityLabel(CHAT_TOOL_NAMES.GET_MY_CART).active).toContain(
       "carrinho",
     );
   });

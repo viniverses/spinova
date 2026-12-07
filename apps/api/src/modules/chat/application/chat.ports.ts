@@ -1,14 +1,17 @@
 import type {
+  AppendChatMessageInput,
   CatalogStructuredFilter,
   ChatCartItemSummary,
   ChatLlmStreamChunk,
   ChatLlmTurnOptions,
   ChatOrderSummary,
   ChatRecommendedProduct,
+  ChatThreadSummary,
   ChatUserContext,
   KnowledgeSourceType,
   LlmMessage,
   RetrievedKnowledgeChunk,
+  StoredChatMessage,
 } from "../domain/chat.types.ts";
 
 export interface LlmChatPort {
@@ -23,23 +26,16 @@ export interface EmbeddingPort {
   embed(texts: string[], signal?: AbortSignal): Promise<number[][]>;
 }
 
-export interface KnowledgeSearchOptions {
+export interface HybridKnowledgeSearchInput {
+  query: string;
+  queryEmbedding?: number[];
   sourceType: KnowledgeSourceType;
   limit: number;
   minSimilarity?: number;
   maxPerSource?: number;
 }
 
-export interface HybridKnowledgeSearchInput extends KnowledgeSearchOptions {
-  query: string;
-  queryEmbedding?: number[];
-}
-
 export interface KnowledgeRetrieverPort {
-  searchSimilar(
-    embedding: number[],
-    options: KnowledgeSearchOptions,
-  ): Promise<RetrievedKnowledgeChunk[]>;
   searchHybrid(
     input: HybridKnowledgeSearchInput,
   ): Promise<RetrievedKnowledgeChunk[]>;
@@ -69,9 +65,8 @@ export interface FindByFiltersInput {
   limit: number;
 }
 
-export interface HybridCatalogSearchInput {
-  query: string;
-  queryEmbedding?: number[];
+export interface VectorCatalogSearchInput {
+  queryEmbedding: number[];
   filter?: CatalogStructuredFilter | null;
   excludeProductIds?: string[];
   minVectorSimilarity?: number;
@@ -88,10 +83,37 @@ export interface ChatCatalogPort {
   findByFilters(
     input: FindByFiltersInput,
   ): Promise<ChatRecommendedProduct[]>;
-  searchHybrid(
-    input: HybridCatalogSearchInput,
+  searchByVector(
+    input: VectorCatalogSearchInput,
   ): Promise<ChatRecommendedProduct[]>;
   findRecommendations(
     input: FindRecommendationsInput,
   ): Promise<ChatRecommendedProduct[]>;
+}
+
+export interface ChatThreadStorePort {
+  createThreadWithMessages(input: {
+    userId: string;
+    title?: string | null;
+    messages: AppendChatMessageInput[];
+  }): Promise<ChatThreadSummary>;
+  findThreadById(
+    threadId: string,
+    userId: string,
+  ): Promise<ChatThreadSummary | null>;
+  listThreads(userId: string, limit?: number): Promise<ChatThreadSummary[]>;
+  deleteThread(threadId: string, userId: string): Promise<boolean>;
+  getMessages(threadId: string, userId: string): Promise<StoredChatMessage[]>;
+  appendMessages(input: {
+    threadId: string;
+    userId: string;
+    messages: AppendChatMessageInput[];
+  }): Promise<void>;
+  replaceMessagesFromSequence(input: {
+    threadId: string;
+    userId: string;
+    fromSequence: number;
+    expectedLastSequence: number;
+    messages: AppendChatMessageInput[];
+  }): Promise<void>;
 }

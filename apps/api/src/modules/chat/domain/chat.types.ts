@@ -1,14 +1,50 @@
 export type ChatRole = "user" | "assistant";
 
-export interface ChatHistoryMessage {
-  role: ChatRole;
-  content: string;
-}
-
 export interface SendChatMessageInput {
   userId: string;
+  threadId?: string;
   message: string;
-  history: ChatHistoryMessage[];
+  regenerate?: boolean;
+}
+
+export interface ChatThreadSummary {
+  id: string;
+  title: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StoredChatMessage {
+  id: string;
+  threadId: string;
+  sequence: number;
+  role: "user" | "assistant" | "tool";
+  content: string;
+  toolCalls: ChatToolCall[] | null;
+  toolName: string | null;
+  toolCallId: string | null;
+  sources: ChatSource[] | null;
+  products: ChatRecommendedProduct[] | null;
+  createdAt: string;
+}
+
+export interface AppendChatMessageInput {
+  role: "user" | "assistant" | "tool";
+  content: string;
+  toolCalls?: ChatToolCall[] | null;
+  toolName?: string | null;
+  toolCallId?: string | null;
+  sources?: ChatSource[] | null;
+  products?: ChatRecommendedProduct[] | null;
+}
+
+export interface ChatThreadUiMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  createdAt: string;
+  sources: ChatSource[];
+  products: ChatRecommendedProduct[];
 }
 
 export type ChatActivityItem =
@@ -40,15 +76,18 @@ export interface CatalogStructuredFilter {
   inStockOnly?: boolean;
   maxPrice?: number;
   minPrice?: number;
-  sortBy?: "relevance" | "price_asc" | "price_desc" | "release_desc" | "newest";
+  sortBy?: "relevance" | "price_asc" | "price_desc" | "release_desc";
 }
 
 export interface ChatRecommendedProduct {
   id: string;
+  albumId?: string;
   title: string;
   artist: { id: string; name: string; slug: string };
+  sku?: string;
   price: string;
   compareAtPrice: string | null;
+  currency?: "BRL";
   edition: "standard" | "deluxe" | "colored";
   format: "vinyl" | "cd" | "cassette";
   stockQuantity: number;
@@ -121,6 +160,7 @@ export interface ChatUserContext {
 }
 
 export type ChatStreamEvent =
+  | { type: "thread"; threadId: string }
   | { type: "activity"; activity: ChatActivityItem }
   | { type: "sources"; sources: ChatSource[] }
   | { type: "products"; products: ChatRecommendedProduct[] }

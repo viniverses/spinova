@@ -6,6 +6,8 @@ export * from "./catalog/enums.ts";
 export * from "./auth/auth-relations.ts";
 export * from "./cart/cart-items.ts";
 export * from "./cart/carts.ts";
+export * from "./chat/chat-messages.ts";
+export * from "./chat/chat-threads.ts";
 export * from "./catalog/categories.ts";
 export * from "./promotion/coupons.ts";
 export * from "./featured/featured-items.ts";

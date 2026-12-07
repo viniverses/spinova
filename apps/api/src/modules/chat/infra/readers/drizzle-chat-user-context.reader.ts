@@ -9,7 +9,7 @@ import {
   products,
   wishlists,
 } from "@spinova/database";
-import { desc, eq, inArray } from "@spinova/database/query";
+import { asc, desc, eq, inArray } from "@spinova/database/query";
 
 import { RepositoryError } from "../../../../database/errors/repository.ts";
 import type { ChatUserContextPort } from "../../application/chat.ports.ts";
@@ -154,6 +154,7 @@ export class DrizzleChatUserContextReader implements ChatUserContextPort {
         .innerJoin(albums, eq(products.albumId, albums.id))
         .innerJoin(artists, eq(albums.artistId, artists.id))
         .where(eq(carts.userId, userId))
+        .orderBy(asc(albums.title), asc(products.id))
         .limit(10);
     } catch (error) {
       throw new RepositoryError("getCart", "carts", error);

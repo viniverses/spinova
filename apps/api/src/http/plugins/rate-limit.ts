@@ -21,6 +21,10 @@ export const RATE_LIMIT_PRESETS = {
     message:
       "Muitas mensagens em sequência. Aguarde alguns instantes e tente novamente.",
   },
+  chatThreads: {
+    duration: ONE_MINUTE_MS,
+    max: 60,
+  },
   checkout: {
     duration: ONE_MINUTE_MS,
     max: 10,

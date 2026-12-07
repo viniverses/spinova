@@ -75,6 +75,10 @@ export const ChatMessageRow = memo(function ChatMessageRow({
 
   const isStreaming = message.status === "streaming";
   const hasActivities = (message.activities?.length ?? 0) > 0;
+  const hasActiveStep =
+    message.activities?.some(
+      (item) => item.type === "step" && item.status === "active",
+    ) ?? false;
   const hasText = message.content.trim().length > 0;
 
   return (
@@ -96,7 +100,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
         {hasActivities ? (
           <AgentActivity
             items={message.activities ?? []}
-            status={isStreaming && !hasText ? "working" : "complete"}
+            status={isStreaming && (!hasText || hasActiveStep) ? "working" : "complete"}
             activeLabel="Consultando base Spinova…"
             summary="Base Spinova consultada"
             collapseOnComplete

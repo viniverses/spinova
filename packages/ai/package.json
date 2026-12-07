@@ -14,7 +14,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@spinova/env": "workspace:*"
+    "@spinova/env": "workspace:*",
+    "openai": "^7.71.0"
   },
   "devDependencies": {
     "@spinova/eslint-config": "workspace:*",

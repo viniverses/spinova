@@ -1,56 +1,177 @@
 import { describe, expect, it } from "vitest";
 
-import { buildCuratorMessages } from "./prompt-builder.ts";
+import type { StoredChatMessage } from "./chat.types.ts";
+import { buildStatefulCuratorMessages } from "./prompt-builder.ts";
 
-describe("buildCuratorMessages", () => {
-  it("builds system prompt with tool-calling guidelines and trimmed history", () => {
-    const messages = buildCuratorMessages({
-      message: "Qual o vinil mais barato da loja?",
-      history: Array.from({ length: 12 }, (_, idx) => ({
-        role: idx % 2 === 0 ? ("user" as const) : ("assistant" as const),
-        content: `Mensagem ${idx + 1}`,
-      })),
+const makeTurn = (
+  turnIdx: number,
+  options: { toolContent?: string; assistantContent?: string } = {},
+): StoredChatMessage[] => {
+  const seqBase = turnIdx * 4;
+  return [
+    {
+      id: `u-${turnIdx}`,
+      threadId: "t-1",
+      sequence: seqBase + 1,
+      role: "user",
+      content: `Pergunta ${turnIdx + 1}`,
+      toolCalls: null,
+      toolName: null,
+      toolCallId: null,
+      sources: null,
+      products: null,
+      createdAt: "2026-12-04T20:00:00.000Z",
+    },
+    {
+      id: `at-${turnIdx}`,
+      threadId: "t-1",
+      sequence: seqBase + 2,
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: `tc-${turnIdx}`,
+          function: {
+            name: "query_catalog",
+            arguments: { sortBy: "price_desc", format: "vinyl", limit: 5 },
+          },
+        },
+      ],
+      toolName: null,
+      toolCallId: null,
+      sources: null,
+      products: null,
+      createdAt: "2026-12-04T20:00:01.000Z",
+    },
+    {
+      id: `t-${turnIdx}`,
+      threadId: "t-1",
+      sequence: seqBase + 3,
+      role: "tool",
+      content:
+        options.toolContent ??
+        '{"totalReturned":5,"products":[{"title":"Pang","artist":"Caroline Polachek","priceBrl":"R$ 279,90"}]}',
+      toolCalls: null,
+      toolName: "query_catalog",
+      toolCallId: `tc-${turnIdx}`,
+      sources: null,
+      products: null,
+      createdAt: "2026-12-04T20:00:02.000Z",
+    },
+    {
+      id: `a-${turnIdx}`,
+      threadId: "t-1",
+      sequence: seqBase + 4,
+      role: "assistant",
+      content: options.assistantContent ?? `Resposta ${turnIdx + 1}`,
+      toolCalls: null,
+      toolName: null,
+      toolCallId: null,
+      sources: null,
+      products: null,
+      createdAt: "2026-12-04T20:00:03.000Z",
+    },
+  ];
+};
+
+describe("buildStatefulCuratorMessages", () => {
+  it("builds [system, user] messages with Spinova scope when thread is empty", () => {
+    const messages = buildStatefulCuratorMessages({
+      message: "Quais os 5 vinis mais caros?",
+      storedMessages: [],
     });
 
-    // 1 system + last 6 history + 1 current user message = 8
-    expect(messages).toHaveLength(8);
+    expect(messages).toHaveLength(2);
     expect(messages[0]?.role).toBe("system");
     expect(messages[0]?.content).toContain("Spinova AI Curator");
-    expect(messages[0]?.content).toContain("Escopo estrito");
     expect(messages[0]?.content).toContain("query_catalog");
     expect(messages[0]?.content).toContain("search_store_help");
-    expect(messages[0]?.content).toContain("priceSummary.tiedCount > 1");
-    expect(messages[1]?.content).toBe("Mensagem 7");
-    expect(messages[messages.length - 1]).toEqual({
+    expect(messages[1]).toEqual({
       role: "user",
-      content: "Qual o vinil mais barato da loja?",
+      content: "Quais os 5 vinis mais caros?",
     });
   });
 
-  it("drops leading assistant turns, trailing user turns, and enforces character budget on history", () => {
-    const longText = "a".repeat(3000);
-    const messages = buildCuratorMessages({
-      message: "Qual o frete?",
-      history: [
-        { role: "assistant", content: "Sobra de turno anterior" },
-        { role: "user", content: longText },
-        { role: "assistant", content: longText },
-        { role: "user", content: longText },
-        { role: "assistant", content: longText },
-        { role: "user", content: "Pergunta recente" },
-        { role: "assistant", content: "Resposta recente" },
-        { role: "user", content: "Pergunta sem resposta" },
-      ],
+  it("replays full user -> assistant(tool_calls) -> tool -> assistant turns", () => {
+    const stored = makeTurn(0, {
+      toolContent: '{"totalReturned":5,"products":[{"title":"Pang"}]}',
+      assistantContent: "Os 5 vinis mais caros começam em R$ 279,90 com Pang.",
     });
 
-    const historyMessages = messages.slice(1, -1);
-    expect(historyMessages[0]?.role).toBe("user");
-    expect(historyMessages[historyMessages.length - 1]?.role).toBe("assistant");
-    expect(historyMessages.every((m) => m.content.length <= 1200)).toBe(true);
-    const totalHistoryChars = historyMessages.reduce(
-      (sum, m) => sum + m.content.length,
-      0,
-    );
-    expect(totalHistoryChars).toBeLessThanOrEqual(4500);
+    const messages = buildStatefulCuratorMessages({
+      message: "E os 5 mais baratos?",
+      storedMessages: stored,
+    });
+
+    expect(messages).toHaveLength(6);
+    expect(messages[0]?.role).toBe("system");
+    expect(messages[1]).toEqual({
+      role: "user",
+      content: "Pergunta 1",
+    });
+    expect(messages[2]).toEqual({
+      role: "assistant",
+      content: "",
+      tool_calls: [
+        {
+          id: "tc-0",
+          function: {
+            name: "query_catalog",
+            arguments: { sortBy: "price_desc", format: "vinyl", limit: 5 },
+          },
+        },
+      ],
+    });
+    expect(messages[3]).toEqual({
+      role: "tool",
+      tool_name: "query_catalog",
+      tool_call_id: "tc-0",
+      content: '{"totalReturned":5,"products":[{"title":"Pang"}]}',
+    });
+    expect(messages[4]).toEqual({
+      role: "assistant",
+      content: "Os 5 vinis mais caros começam em R$ 279,90 com Pang.",
+    });
+    expect(messages[5]).toEqual({
+      role: "user",
+      content: "E os 5 mais baratos?",
+    });
+  });
+
+  it("keeps at most the last 6 completed turns and ignores incomplete trailing turns", () => {
+    const stored = [
+      ...Array.from({ length: 8 }, (_, idx) => makeTurn(idx)).flat(),
+      {
+        id: "u-incomplete",
+        threadId: "t-1",
+        sequence: 99,
+        role: "user" as const,
+        content: "Pergunta sem resposta",
+        toolCalls: null,
+        toolName: null,
+        toolCallId: null,
+        sources: null,
+        products: null,
+        createdAt: "2026-12-04T20:10:00.000Z",
+      },
+    ];
+
+    const messages = buildStatefulCuratorMessages({
+      message: "Nova pergunta",
+      storedMessages: stored,
+    });
+
+    const userQuestions = messages
+      .filter((m) => m.role === "user")
+      .map((m) => m.content);
+    expect(userQuestions).toEqual([
+      "Pergunta 3",
+      "Pergunta 4",
+      "Pergunta 5",
+      "Pergunta 6",
+      "Pergunta 7",
+      "Pergunta 8",
+      "Nova pergunta",
+    ]);
   });
 });

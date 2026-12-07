@@ -71,6 +71,9 @@ describe("Elysia Route Prefixes", () => {
   it("registers chat routes with /chat prefix", () => {
     const routePaths = chatRoutes.routes.map((r) => `${r.method} ${r.path}`);
 
+    expect(routePaths).toContain("GET /chat/threads");
+    expect(routePaths).toContain("GET /chat/threads/:threadId");
+    expect(routePaths).toContain("DELETE /chat/threads/:threadId");
     expect(routePaths).toContain("POST /chat/messages");
   });
 

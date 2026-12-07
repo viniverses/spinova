@@ -50,6 +50,13 @@
       "when": 1796426758937,
       "tag": "0006_wonderful_wildside",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796430246692,
+      "tag": "0007_friendly_ma_gnuci",
+      "breakpoints": true
     }
   ]
 }

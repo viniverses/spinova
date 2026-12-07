@@ -24,17 +24,36 @@ export type ChatMessage = {
   createdAt: string;
   status?: StreamingResponseStatus;
   interrupted?: boolean;
+  regenerating?: boolean;
   activities?: AgentActivityItem[];
   sources?: ChatSource[];
   recommendedProducts?: ChatRecommendedProduct[];
 };
 
+export type ChatThreadSummary = {
+  id: string;
+  title: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ChatThreadMessageDto = {
+  id: string;
+  role: ChatRole;
+  content: string;
+  createdAt: string;
+  sources: ChatSource[];
+  products: ChatRecommendedProduct[];
+};
+
 export type SendChatMessageInput = {
   message: string;
-  history: Array<{ role: ChatRole; content: string }>;
+  threadId?: string;
+  regenerate?: boolean;
 };
 
 export type StreamChatCallbacks = {
+  onThread?: (threadId: string) => void;
   onActivity?: (activity: AgentActivityItem) => void;
   onDelta?: (chunk: string) => void;
   onSources?: (sources: ChatSource[]) => void;
@@ -47,20 +66,34 @@ const DEFAULT_ERROR_MESSAGE =
   "Não foi possível obter resposta do assistente agora. Tente novamente em instantes.";
 const STREAM_INTERRUPTED_MESSAGE =
   "A conexão com o assistente foi interrompida durante a resposta.";
-const STREAM_INACTIVITY_TIMEOUT_MS = 65_000;
+
+const buildChatUrl = (path: string): string =>
+  `${apiBaseUrl.replace(/\/+$/, "")}${path}`;
+
+const requestCredentials = (): "include" | "omit" =>
+  Platform.OS === "web" ? "include" : "omit";
+
+async function buildAuthHeaders(
+  extra: Record<string, string>,
+): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { ...extra };
+  if (Platform.OS !== "web") {
+    const cookie = await authClient.getCookie();
+    if (cookie) headers.Cookie = cookie;
+  }
+  return headers;
+}
 
 function extractHttpError(status: number, body: string): string {
   if (status === 401) {
     return "Sua sessão expirou. Faça login novamente para continuar.";
   }
-
   try {
     const parsed = JSON.parse(body) as { error?: { message?: string } };
     if (parsed.error?.message) return parsed.error.message;
   } catch {
-    // Ignore non-JSON error responses
+    // non-JSON response
   }
-
   return DEFAULT_ERROR_MESSAGE;
 }
 
@@ -72,8 +105,15 @@ function dispatchSseEvent(
   const payload = frame.data as Record<string, unknown>;
 
   switch (frame.event) {
+    case "thread":
+      if (typeof payload.threadId === "string" && payload.threadId) {
+        callbacks.onThread?.(payload.threadId);
+      }
+      return false;
     case "activity":
-      if (payload.activity) callbacks.onActivity?.(payload.activity as AgentActivityItem);
+      if (payload.activity) {
+        callbacks.onActivity?.(payload.activity as AgentActivityItem);
+      }
       return false;
     case "delta":
       if (typeof payload.content === "string" && payload.content) {
@@ -103,90 +143,6 @@ function dispatchSseEvent(
   }
 }
 
-async function consumeSseResponse(
-  response: Awaited<ReturnType<typeof fetch>>,
-  callbacks: StreamChatCallbacks,
-  onActivity: () => void,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  let finished = false;
-  let receivedDelta = false;
-  let sseBuffer = "";
-
-  const wrappedCallbacks: StreamChatCallbacks = {
-    ...callbacks,
-    onDelta: (chunk) => {
-      if (chunk.trim().length > 0) receivedDelta = true;
-      callbacks.onDelta?.(chunk);
-    },
-  };
-
-  const flush = (isFinal: boolean) => {
-    const { frames, remainder } = drainSseBuffer(sseBuffer, isFinal);
-    sseBuffer = remainder;
-    for (const frame of frames) {
-      if (dispatchSseEvent(frame, wrappedCallbacks)) {
-        finished = true;
-        break;
-      }
-    }
-  };
-
-  if (!response.body) {
-    sseBuffer = await response.text();
-    onActivity();
-    flush(true);
-  } else {
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let completed = false;
-    const onAbort = () => {
-      void reader.cancel().catch(() => undefined);
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-
-    try {
-      while (!finished) {
-        if (signal?.aborted) {
-          await reader.cancel().catch(() => undefined);
-          return finished;
-        }
-        const { value, done } = await reader.read();
-        if (done) {
-          completed = true;
-          break;
-        }
-        onActivity();
-        sseBuffer += decoder.decode(value, { stream: true });
-        flush(false);
-        if (finished) {
-          await reader.cancel().catch(() => undefined);
-          break;
-        }
-      }
-      if (!finished && !signal?.aborted) {
-        sseBuffer += decoder.decode();
-        flush(true);
-      }
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      if (!completed) {
-        await reader.cancel().catch(() => undefined);
-      }
-      reader.releaseLock();
-    }
-  }
-
-  if (!finished && !signal?.aborted) {
-    finished = true;
-    callbacks.onError?.(
-      receivedDelta ? STREAM_INTERRUPTED_MESSAGE : DEFAULT_ERROR_MESSAGE,
-    );
-  }
-
-  return finished;
-}
-
 export async function streamChatMessage(
   input: SendChatMessageInput,
   callbacks: StreamChatCallbacks,
@@ -194,100 +150,137 @@ export async function streamChatMessage(
 ): Promise<void> {
   if (signal?.aborted) return;
 
-  const headers: Record<string, string> = {
+  const headers = await buildAuthHeaders({
     "Content-Type": "application/json",
     Accept: "text/event-stream",
-  };
+  });
+  if (signal?.aborted) return;
 
-  if (Platform.OS !== "web") {
-    const cookie = await authClient.getCookie();
-    if (signal?.aborted) return;
-    if (cookie) headers.Cookie = cookie;
+  let response: Awaited<ReturnType<typeof fetch>>;
+  try {
+    response = await fetch(buildChatUrl("/chat/messages"), {
+      method: "POST",
+      headers,
+      body: JSON.stringify(input),
+      credentials: requestCredentials(),
+      signal,
+    });
+  } catch {
+    if (!signal?.aborted) {
+      callbacks.onError?.(
+        "Não foi possível conectar ao servidor do assistente. Verifique sua conexão.",
+      );
+    }
+    return;
   }
 
-  const requestController = new AbortController();
-  let timedOut = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  if (signal?.aborted) return;
 
-  const resetTimer = () => {
-    clearTimeout(timer);
-    if (!requestController.signal.aborted) {
-      timer = setTimeout(() => {
-        timedOut = true;
-        requestController.abort();
-      }, STREAM_INACTIVITY_TIMEOUT_MS);
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    if (!signal?.aborted) {
+      callbacks.onError?.(extractHttpError(response.status, body));
+    }
+    return;
+  }
+
+  let finished = false;
+  let sseBuffer = "";
+
+  const flush = (isFinal: boolean) => {
+    const { frames, remainder } = drainSseBuffer(sseBuffer, isFinal);
+    sseBuffer = remainder;
+    for (const frame of frames) {
+      if (dispatchSseEvent(frame, callbacks)) {
+        finished = true;
+        break;
+      }
     }
   };
-
-  const onExternalAbort = () => requestController.abort();
-  signal?.addEventListener("abort", onExternalAbort, { once: true });
-  resetTimer();
 
   try {
-    let response: Awaited<ReturnType<typeof fetch>>;
-    try {
-      response = await fetch(`${apiBaseUrl.replace(/\/+$/, "")}/chat/messages`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(input),
-        credentials: Platform.OS === "web" ? "include" : "omit",
-        signal: requestController.signal,
-      });
-    } catch {
-      if (!signal?.aborted) {
-        callbacks.onError?.(
-          timedOut
-            ? "O assistente demorou demais para responder. Tente novamente em instantes."
-            : "Não foi possível conectar ao servidor do assistente. Verifique sua conexão.",
-        );
+    if (!response.body) {
+      sseBuffer = await response.text();
+      flush(true);
+    } else {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      const onAbort = () => void reader.cancel().catch(() => undefined);
+      signal?.addEventListener("abort", onAbort, { once: true });
+
+      try {
+        while (!finished && !signal?.aborted) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          sseBuffer += decoder.decode(value, { stream: true });
+          flush(false);
+        }
+        if (!finished && !signal?.aborted) {
+          sseBuffer += decoder.decode();
+          flush(true);
+        }
+      } finally {
+        signal?.removeEventListener("abort", onAbort);
+        reader.releaseLock();
       }
-      return;
     }
-
-    resetTimer();
-    if (signal?.aborted) return;
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      if (!signal?.aborted) {
-        callbacks.onError?.(extractHttpError(response.status, body));
-      }
-      return;
-    }
-
-    let terminalEventDispatched = false;
-    const trackedCallbacks: StreamChatCallbacks = {
-      ...callbacks,
-      onDone: () => {
-        terminalEventDispatched = true;
-        callbacks.onDone?.();
-      },
-      onError: (message) => {
-        terminalEventDispatched = true;
-        callbacks.onError?.(message);
-      },
-    };
-
-    try {
-      await consumeSseResponse(
-        response,
-        trackedCallbacks,
-        resetTimer,
-        requestController.signal,
-      );
-    } catch {
-      // Handled below if no terminal event was dispatched and caller did not abort
-    }
-
-    if (!signal?.aborted && !terminalEventDispatched) {
-      callbacks.onError?.(
-        timedOut
-          ? "O assistente demorou demais para responder. Tente novamente em instantes."
-          : STREAM_INTERRUPTED_MESSAGE,
-      );
-    }
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", onExternalAbort);
+  } catch {
+    // Handled below if caller did not abort
   }
+
+  if (!finished && !signal?.aborted) {
+    callbacks.onError?.(STREAM_INTERRUPTED_MESSAGE);
+  }
+}
+
+async function requestChatJson<T>(
+  path: string,
+  options: { method: "GET" | "DELETE"; signal?: AbortSignal },
+): Promise<T> {
+  const headers = await buildAuthHeaders({ Accept: "application/json" });
+  const response = await fetch(buildChatUrl(path), {
+    method: options.method,
+    headers,
+    credentials: requestCredentials(),
+    signal: options.signal,
+  });
+  if (!response.ok) {
+    throw new Error(
+      extractHttpError(response.status, await response.text().catch(() => "")),
+    );
+  }
+  return (await response.json()) as T;
+}
+
+export async function listChatThreads(
+  signal?: AbortSignal,
+): Promise<ChatThreadSummary[]> {
+  const payload = await requestChatJson<{ threads: ChatThreadSummary[] }>(
+    "/chat/threads",
+    { method: "GET", signal },
+  );
+  return payload.threads;
+}
+
+export async function getChatThread(
+  threadId: string,
+  signal?: AbortSignal,
+): Promise<{
+  thread: ChatThreadSummary;
+  messages: ChatThreadMessageDto[];
+}> {
+  return requestChatJson(`/chat/threads/${encodeURIComponent(threadId)}`, {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function deleteChatThread(
+  threadId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await requestChatJson(`/chat/threads/${encodeURIComponent(threadId)}`, {
+    method: "DELETE",
+    signal,
+  });
 }

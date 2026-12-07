@@ -67,7 +67,7 @@ export const dependencyViolations = (root: string, file: string, text: string | 
 const tableWriters: Record<string, readonly string[]> = {
   carts: ["cart"], cartItems: ["cart"], addresses: ["address"], wishlists: ["wishlist"],
   orders: ["order"], orderItems: ["order"], inventoryMovements: ["inventory"], products: ["catalog", "inventory"],
-  knowledgeChunks: ["chat"],
+  knowledgeChunks: ["chat"], chatThreads: ["chat"], chatMessages: ["chat"],
 };
 
 /** Cross-context SQL reads are allowed; mutations belong to the table owner. */

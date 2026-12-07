@@ -18,7 +18,7 @@ const toUserFacingError = (error: AiProviderError): ChatServiceUnavailableError 
   new ChatServiceUnavailableError(
     error.code === "TIMEOUT"
       ? "O assistente demorou demais para responder. Tente novamente em instantes."
-      : "O servidor de IA (Ollama) está indisponível no momento. Tente novamente em instantes.",
+      : "O serviço de IA está indisponível no momento. Tente novamente em instantes.",
   );
 
 export class SpinovaAiAdapter implements LlmChatPort, EmbeddingPort {

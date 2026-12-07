@@ -1,4 +1,4 @@
-import { createOllamaClient } from "@spinova/ai";
+import { createAiClient } from "@spinova/ai";
 import { auth } from "@spinova/auth";
 
 import { createApp } from "./app.ts";
@@ -56,10 +56,12 @@ import {
 } from "./modules/wishlist/index.ts";
 import { DrizzleWishlistRepository } from "./modules/wishlist/infra/repositories/drizzle-wishlist.repository.ts";
 import {
+  ManageChatThreadsUseCase,
   StreamChatMessageUseCase,
   createChatRoutes,
 } from "./modules/chat/index.ts";
 import { SpinovaAiAdapter } from "./modules/chat/infra/ai/spinova-ai.adapter.ts";
+import { DrizzleChatThreadRepository } from "./modules/chat/infra/repositories/drizzle-chat-thread.repository.ts";
 import { DrizzleKnowledgeRetriever } from "./modules/chat/infra/repositories/drizzle-knowledge.retriever.ts";
 import { DrizzleChatUserContextReader } from "./modules/chat/infra/readers/drizzle-chat-user-context.reader.ts";
 import { DrizzleChatCatalogReader } from "./modules/chat/infra/readers/drizzle-chat-catalog.reader.ts";
@@ -125,17 +127,23 @@ export const createRouteModules = (
     addressOrderLookup,
   );
 
-  const ollamaClient = createOllamaClient();
-  const aiAdapter = new SpinovaAiAdapter(ollamaClient);
+  const aiClient = createAiClient();
+  const aiAdapter = new SpinovaAiAdapter(aiClient);
   const knowledgeRetriever = new DrizzleKnowledgeRetriever();
   const chatUserContext = new DrizzleChatUserContextReader();
   const chatCatalog = new DrizzleChatCatalogReader();
+  const chatThreadRepository = new DrizzleChatThreadRepository();
+  const manageChatThreads = new ManageChatThreadsUseCase(
+    chatThreadRepository,
+    chatCatalog,
+  );
   const streamChatMessage = new StreamChatMessageUseCase({
     embedding: aiAdapter,
     knowledgeRetriever,
     userContext: chatUserContext,
     catalog: chatCatalog,
     llmChat: aiAdapter,
+    threadStore: chatThreadRepository,
   });
 
   return {
@@ -174,6 +182,7 @@ export const createRouteModules = (
     chatRoutes: createChatRoutes({
       authPlugin,
       streamChatMessage,
+      manageChatThreads,
     }),
   };
 };

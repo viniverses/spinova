@@ -1,54 +1,28 @@
-import { ChatServiceUnavailableError } from "../../domain/chat.errors.ts";
+import {
+  ChatServiceUnavailableError,
+  ChatThreadNotFoundError,
+} from "../../domain/chat.errors.ts";
 import { CHAT_TOOLS, getToolActivityLabel } from "../../domain/chat-tools.ts";
-import { buildCuratorMessages } from "../../domain/prompt-builder.ts";
+import { buildStatefulCuratorMessages } from "../../domain/prompt-builder.ts";
 import type {
+  AppendChatMessageInput,
   ChatRecommendedProduct,
   ChatSource,
   ChatStreamEvent,
   ChatToolCall,
   LlmMessage,
   SendChatMessageInput,
+  StoredChatMessage,
 } from "../../domain/chat.types.ts";
 import type {
   ChatCatalogPort,
+  ChatThreadStorePort,
   ChatUserContextPort,
   EmbeddingPort,
   KnowledgeRetrieverPort,
   LlmChatPort,
 } from "../chat.ports.ts";
-import {
-  ChatToolExecutor,
-  type ToolExecutionOutcome,
-  type ToolExecutionStatus,
-} from "../chat-tool-executor.ts";
-
-export interface ChatToolCallTrace {
-  round: number;
-  name: string;
-  args: Record<string, unknown>;
-  status: ToolExecutionStatus;
-  resultCount: number;
-  productsCount: number;
-  sourcesCount: number;
-  embedMs: number;
-  retrievalMs: number;
-  cached: boolean;
-  error?: string;
-}
-
-export interface ChatStreamSummary {
-  rounds: number;
-  embedMs: number;
-  retrievalMs: number;
-  ttftMs: number | null;
-  totalMs: number;
-  toolCalls: number;
-  emptyToolCalls: number;
-  failedToolCalls: number;
-  tools: ChatToolCallTrace[];
-  sources: number;
-  products: number;
-}
+import { ChatToolExecutor } from "../chat-tool-executor.ts";
 
 export interface StreamChatMessage {
   execute(
@@ -63,77 +37,32 @@ export interface StreamChatMessageDependencies {
   userContext: ChatUserContextPort;
   catalog: ChatCatalogPort;
   llmChat: LlmChatPort;
-  onStreamComplete?: (summary: ChatStreamSummary) => void;
+  threadStore?: ChatThreadStorePort;
 }
 
 const MAX_TOOL_ROUNDS = 3;
 const MAX_TOOL_CALLS_PER_ROUND = 4;
 const MAX_RECOMMENDED_PRODUCTS = 6;
+const MAX_THREAD_TITLE_CHARS = 80;
 
-const canonicalizeValue = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(canonicalizeValue);
-  if (typeof value === "object" && value !== null) {
-    const sorted: Record<string, unknown> = {};
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-      sorted[key] = canonicalizeValue((value as Record<string, unknown>)[key]);
-    }
-    return sorted;
-  }
-  return value;
+const buildThreadTitle = (message: string): string => {
+  const singleLine = message.replace(/\s+/g, " ").trim();
+  return singleLine.length <= MAX_THREAD_TITLE_CHARS
+    ? singleLine
+    : `${singleLine.slice(0, MAX_THREAD_TITLE_CHARS - 1).trimEnd()}…`;
 };
 
-const buildToolCacheKey = (call: ChatToolCall): string =>
-  `${call.function.name}:${JSON.stringify(canonicalizeValue(call.function.arguments))}`;
-
-/**
- * Balances products across multiple tool batches (e.g. cheapest + most expensive)
- * while preserving each batch's internal order and capping at `maxProducts`.
- */
-const mergeProductGroups = (
-  groups: ChatRecommendedProduct[][],
-  maxProducts: number,
-): ChatRecommendedProduct[] => {
-  const nonEmpty = groups.filter((group) => group.length > 0);
-  if (nonEmpty.length === 0) return [];
-  if (nonEmpty.length === 1) {
-    const seen = new Set<string>();
-    const unique: ChatRecommendedProduct[] = [];
-    for (const product of nonEmpty[0]!) {
-      if (seen.has(product.id)) continue;
-      seen.add(product.id);
-      unique.push(product);
-      if (unique.length >= maxProducts) break;
-    }
-    return unique;
-  }
-
-  const perGroupQuota = Math.max(1, Math.floor(maxProducts / nonEmpty.length));
-  const seen = new Set<string>();
-  const result: ChatRecommendedProduct[] = [];
-
-  for (const group of nonEmpty) {
-    let taken = 0;
-    for (const product of group) {
-      if (result.length >= maxProducts || taken >= perGroupQuota) break;
-      if (seen.has(product.id)) continue;
-      seen.add(product.id);
-      result.push(product);
-      taken += 1;
+const findLastTurnRange = (storedMessages: StoredChatMessage[]) => {
+  for (let i = storedMessages.length - 1; i >= 0; i -= 1) {
+    if (storedMessages[i]?.role === "user") {
+      return {
+        before: storedMessages.slice(0, i),
+        fromSequence: storedMessages[i]!.sequence,
+        expectedLastSequence: storedMessages.at(-1)!.sequence,
+      };
     }
   }
-
-  if (result.length < maxProducts) {
-    for (const group of nonEmpty) {
-      for (const product of group) {
-        if (result.length >= maxProducts) break;
-        if (seen.has(product.id)) continue;
-        seen.add(product.id);
-        result.push(product);
-      }
-    }
-  }
-
-  return result;
+  return null;
 };
 
 export class StreamChatMessageUseCase implements StreamChatMessage {
@@ -154,40 +83,62 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
   ): AsyncGenerator<ChatStreamEvent, void, unknown> {
     if (signal?.aborted) return;
 
-    const startedAt = Date.now();
     const trimmedMessage = input.message.trim();
-    const messages: LlmMessage[] = buildCuratorMessages({
+
+    let activeThreadId: string | undefined;
+    let storedMessages: StoredChatMessage[] = [];
+    let replaceRange: { fromSequence: number; expectedLastSequence: number } | null = null;
+
+    if (this.deps.threadStore && input.threadId) {
+      const existing = await this.deps.threadStore.findThreadById(
+        input.threadId,
+        input.userId,
+      );
+      if (!existing) throw new ChatThreadNotFoundError();
+      if (signal?.aborted) return;
+
+      activeThreadId = existing.id;
+      yield { type: "thread", threadId: activeThreadId };
+
+      storedMessages = await this.deps.threadStore.getMessages(
+        activeThreadId,
+        input.userId,
+      );
+      if (signal?.aborted) return;
+
+      if (input.regenerate) {
+        const range = findLastTurnRange(storedMessages);
+        if (range) {
+          storedMessages = range.before;
+          replaceRange = {
+            fromSequence: range.fromSequence,
+            expectedLastSequence: range.expectedLastSequence,
+          };
+        }
+      }
+    }
+
+    const messages: LlmMessage[] = buildStatefulCuratorMessages({
+      storedMessages,
       message: trimmedMessage,
-      history: input.history,
     });
 
-    const toolCache = new Map<string, ToolExecutionOutcome>();
-    const toolTraces: ChatToolCallTrace[] = [];
-    const productGroups: ChatRecommendedProduct[][] = [];
-    const collectedSources: ChatSource[] = [];
+    const turnRecords: AppendChatMessageInput[] = [
+      { role: "user", content: trimmedMessage },
+    ];
+    const products: ChatRecommendedProduct[] = [];
+    const seenProductIds = new Set<string>();
+    const sources: ChatSource[] = [];
     const seenSourceIds = new Set<string>();
 
-    let roundsExecuted = 0;
-    let totalEmbedMs = 0;
-    let totalRetrievalMs = 0;
-    let totalToolCalls = 0;
-    let emptyToolCalls = 0;
-    let failedToolCalls = 0;
-    let ttftMs: number | null = null;
-    let emittedText = false;
-    let metadataDirty = false;
+    let finalReply = "";
+    let metadataFlushed = true;
     let stepCounter = 0;
 
     const flushMetadata = function* (): Generator<ChatStreamEvent, void, unknown> {
-      if (!metadataDirty) return;
-      metadataDirty = false;
-
-      const products = mergeProductGroups(
-        productGroups,
-        MAX_RECOMMENDED_PRODUCTS,
-      );
-
-      if (collectedSources.length > 0 || products.length > 0) {
+      if (metadataFlushed) return;
+      metadataFlushed = true;
+      if (sources.length > 0 || products.length > 0) {
         yield {
           type: "activity",
           activity: {
@@ -195,11 +146,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
             type: "search",
             query: trimmedMessage,
             results: [
-              ...collectedSources.map((s) => ({
-                id: s.id,
-                title: s.title,
-                domain: s.domain,
-              })),
+              ...sources.map((s) => ({ id: s.id, title: s.title, domain: s.domain })),
               ...products.slice(0, 3).map((p) => ({
                 id: `prod-${p.id}`,
                 title: `${p.title} — ${p.artist.name}`,
@@ -209,26 +156,16 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
           },
         };
       }
-
-      if (collectedSources.length > 0) {
-        yield { type: "sources", sources: [...collectedSources] };
-      }
-
-      if (products.length > 0) {
-        yield { type: "products", products };
-      }
+      if (sources.length > 0) yield { type: "sources", sources: [...sources] };
+      if (products.length > 0) yield { type: "products", products: [...products] };
     };
 
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
       if (signal?.aborted) return;
 
-      roundsExecuted = round + 1;
       const allowTools = round < MAX_TOOL_ROUNDS;
-      const pendingToolCalls: ChatToolCall[] = [];
+      const pendingCalls: ChatToolCall[] = [];
       let roundText = "";
-      let needsParagraphBreak = emittedText;
-
-      const turnStartedAt = Date.now();
 
       const turnOptions = allowTools
         ? round === 0
@@ -244,30 +181,16 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
         if (signal?.aborted) return;
 
         if (chunk.type === "tool_calls") {
-          for (const call of chunk.toolCalls) {
-            if (pendingToolCalls.length < MAX_TOOL_CALLS_PER_ROUND) {
-              pendingToolCalls.push(call);
-            }
+          if (allowTools) {
+            pendingCalls.push(
+              ...chunk.toolCalls.slice(0, MAX_TOOL_CALLS_PER_ROUND - pendingCalls.length),
+            );
           }
           continue;
         }
 
-        if (chunk.content.length > 0 && pendingToolCalls.length === 0) {
-          if (metadataDirty) {
-            yield* flushMetadata();
-          }
-
-          if (needsParagraphBreak && chunk.content.trim().length > 0) {
-            needsParagraphBreak = false;
-            yield { type: "delta", content: "\n\n" };
-          }
-
-          if (ttftMs === null) {
-            ttftMs = Date.now() - turnStartedAt;
-          }
-          if (chunk.content.trim().length > 0) {
-            emittedText = true;
-          }
+        if (chunk.content.length > 0 && pendingCalls.length === 0) {
+          yield* flushMetadata();
           roundText += chunk.content;
           yield { type: "delta", content: chunk.content };
         }
@@ -275,121 +198,75 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
 
       if (signal?.aborted) return;
 
-      if (pendingToolCalls.length === 0) {
+      if (pendingCalls.length === 0) {
+        finalReply = roundText;
         break;
       }
 
-      const stepEntries = pendingToolCalls.map((call) => {
-        stepCounter += 1;
-        return {
-          call,
-          stepId: `tool-${stepCounter}-${call.function.name}`,
-          labels: getToolActivityLabel(
-            call.function.name,
-            call.function.arguments,
-          ),
-        };
-      });
+      const steps = pendingCalls.map((call) => ({
+        call,
+        id: `tool-${++stepCounter}-${call.function.name}`,
+        labels: getToolActivityLabel(call.function.name),
+      }));
 
-      for (const entry of stepEntries) {
+      for (const step of steps) {
         yield {
           type: "activity",
-          activity: {
-            id: entry.stepId,
-            type: "step",
-            label: entry.labels.active,
-            status: "active",
-          },
+          activity: { id: step.id, type: "step", label: step.labels.active, status: "active" },
         };
       }
 
-      const executions = await Promise.all(
-        stepEntries.map(async ({ call }) => {
-          const cacheKey = buildToolCacheKey(call);
-          const cached = toolCache.get(cacheKey);
-          if (cached) return { outcome: cached, cached: true };
-
-          const outcome = await this.toolExecutor.execute(
+      const outcomes = await Promise.all(
+        steps.map(({ call }) =>
+          this.toolExecutor.execute(
             call,
             { userId: input.userId, userMessage: trimmedMessage },
             signal,
-          );
-          if (!signal?.aborted) {
-            toolCache.set(cacheKey, outcome);
-          }
-          return { outcome, cached: false };
-        }),
+          ),
+        ),
       );
-
       if (signal?.aborted) return;
 
-      totalToolCalls += pendingToolCalls.length;
-
-      for (let i = 0; i < stepEntries.length; i += 1) {
-        const entry = stepEntries[i]!;
-        const { outcome, cached } = executions[i]!;
-        const embedMs = cached ? 0 : outcome.embedMs;
-        const retrievalMs = cached ? 0 : outcome.retrievalMs;
-
-        totalEmbedMs += embedMs;
-        totalRetrievalMs += retrievalMs;
-
-        if (outcome.status === "empty") {
-          emptyToolCalls += 1;
-        } else if (outcome.status === "error") {
-          failedToolCalls += 1;
-        }
-
-        toolTraces.push({
-          round,
-          name: entry.call.function.name,
-          args: entry.call.function.arguments,
-          status: outcome.status,
-          resultCount: outcome.resultCount,
-          productsCount: outcome.products.length,
-          sourcesCount: outcome.sources.length,
-          embedMs,
-          retrievalMs,
-          cached,
-          ...(outcome.errorMessage ? { error: outcome.errorMessage } : {}),
-        });
+      for (let i = 0; i < steps.length; i += 1) {
+        const step = steps[i]!;
+        const outcome = outcomes[i]!;
 
         yield {
           type: "activity",
-          activity: {
-            id: entry.stepId,
-            type: "step",
-            label: entry.labels.complete,
-            status: "complete",
-          },
+          activity: { id: step.id, type: "step", label: step.labels.complete, status: "complete" },
         };
 
-        if (outcome.products.length > 0) {
-          productGroups.push(outcome.products);
-          metadataDirty = true;
+        for (const p of outcome.products) {
+          if (products.length >= MAX_RECOMMENDED_PRODUCTS || seenProductIds.has(p.id)) continue;
+          seenProductIds.add(p.id);
+          products.push(p);
+          metadataFlushed = false;
         }
 
-        for (const source of outcome.sources) {
-          if (seenSourceIds.has(source.id)) continue;
-          seenSourceIds.add(source.id);
-          collectedSources.push(source);
-          metadataDirty = true;
+        for (const s of outcome.sources) {
+          if (seenSourceIds.has(s.id)) continue;
+          seenSourceIds.add(s.id);
+          sources.push(s);
+          metadataFlushed = false;
         }
       }
 
-      messages.push({
-        role: "assistant",
-        content: roundText,
-        tool_calls: pendingToolCalls,
-      });
+      messages.push({ role: "assistant", content: roundText, tool_calls: pendingCalls });
+      turnRecords.push({ role: "assistant", content: roundText, toolCalls: pendingCalls });
 
-      for (let i = 0; i < pendingToolCalls.length; i += 1) {
-        const call = pendingToolCalls[i]!;
-        const { outcome } = executions[i]!;
+      for (let i = 0; i < pendingCalls.length; i += 1) {
+        const call = pendingCalls[i]!;
+        const outcome = outcomes[i]!;
         messages.push({
           role: "tool",
           tool_name: call.function.name,
           ...(call.id ? { tool_call_id: call.id } : {}),
+          content: outcome.content,
+        });
+        turnRecords.push({
+          role: "tool",
+          toolName: call.function.name,
+          toolCallId: call.id ?? null,
           content: outcome.content,
         });
       }
@@ -397,34 +274,49 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
 
     if (signal?.aborted) return;
 
-    if (!emittedText) {
+    const trimmedReply = finalReply.trim();
+    if (!trimmedReply) {
       throw new ChatServiceUnavailableError(
         "O assistente não conseguiu gerar uma resposta agora. Tente novamente em instantes.",
       );
     }
 
-    const finalProducts = mergeProductGroups(
-      productGroups,
-      MAX_RECOMMENDED_PRODUCTS,
-    );
-    const summary: ChatStreamSummary = {
-      rounds: roundsExecuted,
-      embedMs: totalEmbedMs,
-      retrievalMs: totalRetrievalMs,
-      ttftMs,
-      totalMs: Date.now() - startedAt,
-      toolCalls: totalToolCalls,
-      emptyToolCalls,
-      failedToolCalls,
-      tools: toolTraces,
-      sources: collectedSources.length,
-      products: finalProducts.length,
-    };
+    yield* flushMetadata();
 
-    this.deps.onStreamComplete?.(summary);
+    if (this.deps.threadStore) {
+      turnRecords.push({
+        role: "assistant",
+        content: trimmedReply,
+        sources: sources.length > 0 ? [...sources] : null,
+        products: products.length > 0 ? [...products] : null,
+      });
 
-    if (!process.env.VITEST && process.env.NODE_ENV !== "test") {
-      console.info("[chat] Completed stream", summary);
+      try {
+        if (!activeThreadId) {
+          const created = await this.deps.threadStore.createThreadWithMessages({
+            userId: input.userId,
+            title: buildThreadTitle(trimmedMessage),
+            messages: turnRecords,
+          });
+          yield { type: "thread", threadId: created.id };
+        } else if (replaceRange) {
+          await this.deps.threadStore.replaceMessagesFromSequence({
+            threadId: activeThreadId,
+            userId: input.userId,
+            fromSequence: replaceRange.fromSequence,
+            expectedLastSequence: replaceRange.expectedLastSequence,
+            messages: turnRecords,
+          });
+        } else {
+          await this.deps.threadStore.appendMessages({
+            threadId: activeThreadId,
+            userId: input.userId,
+            messages: turnRecords,
+          });
+        }
+      } catch (error) {
+        console.warn("[chat] Failed to persist chat turn", error);
+      }
     }
 
     yield { type: "done" };
