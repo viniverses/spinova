@@ -6,6 +6,8 @@ import type {
   ChatUserContext,
   RetrievedKnowledgeChunk,
 } from "../domain/chat.types.ts";
+import { defaultChatToolRegistry } from "../infra/ai/zod-chat-tool.registry.ts";
+import type { CatalogSearchResult } from "./chat.ports.ts";
 import { ChatToolExecutor } from "./chat-tool-executor.ts";
 
 const akinaBest: ChatRecommendedProduct = {
@@ -126,7 +128,17 @@ const sampleHelpChunk: RetrievedKnowledgeChunk = {
   similarity: 0.88,
 };
 
-const createDeps = () => ({
+const catalogPage = (
+  products: ChatRecommendedProduct[],
+  overrides: Partial<CatalogSearchResult> = {},
+): CatalogSearchResult => ({
+  products,
+  totalMatching: overrides.totalMatching ?? products.length,
+  hasMore: overrides.hasMore ?? false,
+  ...(overrides.includedPriceTies ? { includedPriceTies: true } : {}),
+});
+
+const createDeps = (overrides?: { expectedEmbeddingDimensions?: number }) => ({
   embedding: { embed: vi.fn().mockResolvedValue([[0.1, 0.2, 0.3]]) },
   knowledgeRetriever: {
     searchHybrid: vi.fn().mockResolvedValue([]),
@@ -144,17 +156,25 @@ const createDeps = () => ({
   },
   catalog: {
     findByIds: vi.fn().mockResolvedValue([]),
-    findByTextMatch: vi.fn().mockResolvedValue([]),
-    findByFilters: vi.fn().mockResolvedValue([]),
+    findByTextMatch: vi.fn().mockResolvedValue(catalogPage([])),
+    findByFilters: vi.fn().mockResolvedValue(catalogPage([])),
     searchByVector: vi.fn().mockResolvedValue([]),
     findRecommendations: vi.fn().mockResolvedValue([]),
   },
+  toolRegistry: defaultChatToolRegistry,
+  ...overrides,
 });
 
 describe("ChatToolExecutor", () => {
-  it("runs pure SQL findByFilters when query is omitted without calling embed or searchByVector", async () => {
+  it("runs pure SQL findByFilters when query is omitted without calling embed or searchByVector and reports ties/total", async () => {
     const deps = createDeps();
-    deps.catalog.findByFilters.mockResolvedValue([akinaBest, markRonson]);
+    deps.catalog.findByFilters.mockResolvedValue(
+      catalogPage([akinaBest, markRonson], {
+        totalMatching: 15,
+        hasMore: true,
+        includedPriceTies: true,
+      }),
+    );
     const executor = new ChatToolExecutor(deps);
 
     const outcome = await executor.execute(
@@ -175,11 +195,17 @@ describe("ChatToolExecutor", () => {
     expect(deps.catalog.searchByVector).not.toHaveBeenCalled();
     expect(deps.embedding.embed).not.toHaveBeenCalled();
     expect(outcome.products).toEqual([akinaBest, markRonson]);
+    expect(JSON.parse(outcome.content)).toMatchObject({
+      totalReturned: 2,
+      totalMatching: 15,
+      hasMore: true,
+      includedPriceTies: true,
+    });
   });
 
   it("uses lexical search first for artist/album queries and skips vector search when matched", async () => {
     const deps = createDeps();
-    deps.catalog.findByTextMatch.mockResolvedValue([kaliUchis]);
+    deps.catalog.findByTextMatch.mockResolvedValue(catalogPage([kaliUchis]));
     const executor = new ChatToolExecutor(deps);
 
     const outcome = await executor.execute(
@@ -204,7 +230,7 @@ describe("ChatToolExecutor", () => {
 
   it("falls back to vector-only searchByVector when lexical search finds no matches", async () => {
     const deps = createDeps();
-    deps.catalog.findByTextMatch.mockResolvedValue([]);
+    deps.catalog.findByTextMatch.mockResolvedValue(catalogPage([]));
     deps.catalog.searchByVector.mockResolvedValue([carolinePang]);
     const executor = new ChatToolExecutor(deps);
 
@@ -229,6 +255,45 @@ describe("ChatToolExecutor", () => {
       limit: 4,
     });
     expect(outcome.products).toEqual([carolinePang]);
+  });
+
+  it("returns structured validation errors without touching catalog on parseError or invalid Zod args", async () => {
+    const deps = createDeps();
+    const executor = new ChatToolExecutor(deps);
+
+    const parseFailed = await executor.execute(
+      {
+        function: {
+          name: CHAT_TOOL_NAMES.QUERY_CATALOG,
+          arguments: {},
+        },
+        parseError: "Argumentos JSON malformados na chamada de ferramenta.",
+      },
+      { userId: "user-1", userMessage: "Quero SZA" },
+    );
+    expect(JSON.parse(parseFailed.content)).toMatchObject({
+      error: expect.stringContaining("query_catalog"),
+      issues: ["Argumentos JSON malformados na chamada de ferramenta."],
+    });
+    expect(deps.catalog.findByFilters).not.toHaveBeenCalled();
+
+    const invalidArgs = await executor.execute(
+      {
+        function: {
+          name: CHAT_TOOL_NAMES.QUERY_CATALOG,
+          arguments: { artist: "SZA", minPrice: 300, maxPrice: 100 },
+        },
+      },
+      { userId: "user-1", userMessage: "SZA" },
+    );
+    const parsedInvalid = JSON.parse(invalidArgs.content) as {
+      error: string;
+      issues: string[];
+    };
+    expect(parsedInvalid.error).toContain("query_catalog");
+    expect(parsedInvalid.issues.join(" ")).toContain("'artist'");
+    expect(deps.catalog.findByFilters).not.toHaveBeenCalled();
+    expect(deps.catalog.findByTextMatch).not.toHaveBeenCalled();
   });
 
   it("excludes purchased, wishlist, and cart items on personalized recommendations", async () => {
@@ -260,6 +325,54 @@ describe("ChatToolExecutor", () => {
       limit: 4,
     });
     expect(outcome.products).toEqual([kaliUchis]);
+  });
+
+  it("embeds genreOrMood cleanly without taste dilution and flags unmatched genre fallback transparently", async () => {
+    const deps = createDeps();
+    deps.catalog.findByTextMatch.mockResolvedValue(catalogPage([]));
+    deps.catalog.searchByVector.mockResolvedValue([]);
+    deps.catalog.findRecommendations.mockResolvedValue([kaliUchis]);
+    const executor = new ChatToolExecutor(deps);
+
+    const unmatched = await executor.execute(
+      {
+        function: {
+          name: CHAT_TOOL_NAMES.GET_PERSONALIZED_RECOMMENDATIONS,
+          arguments: { genreOrMood: "Jazz" },
+        },
+      },
+      { userId: "user-1", userMessage: "Me recomenda algo de Jazz" },
+    );
+
+    expect(deps.embedding.embed).toHaveBeenCalledWith(["Jazz"], undefined);
+    expect(JSON.parse(unmatched.content)).toMatchObject({
+      requestedGenreOrMood: "Jazz",
+      matchedGenreOrMood: false,
+      note: expect.stringContaining('Não encontramos discos que correspondam diretamente a "Jazz"'),
+    });
+
+    // When genreOrMood matches at least 1 product, do not pad with unrelated fallback items
+    const matchedDeps = createDeps();
+    matchedDeps.catalog.findByTextMatch.mockResolvedValue(catalogPage([kaliUchis]));
+    matchedDeps.catalog.searchByVector.mockResolvedValue([]);
+    const matchedExecutor = new ChatToolExecutor(matchedDeps);
+
+    const matched = await matchedExecutor.execute(
+      {
+        function: {
+          name: CHAT_TOOL_NAMES.GET_PERSONALIZED_RECOMMENDATIONS,
+          arguments: { genreOrMood: "R&B", limit: 4 },
+        },
+      },
+      { userId: "user-1", userMessage: "Me recomenda R&B" },
+    );
+
+    expect(matchedDeps.catalog.findRecommendations).not.toHaveBeenCalled();
+    expect(JSON.parse(matched.content)).toMatchObject({
+      requestedGenreOrMood: "R&B",
+      matchedGenreOrMood: true,
+      totalReturned: 1,
+    });
   });
 
   it("searches store help via hybrid FTS + vector retrieval and cleans source titles", async () => {
@@ -296,7 +409,7 @@ describe("ChatToolExecutor", () => {
     expect(outcome.products).toEqual([]);
   });
 
-  it("still answers search_store_help via FTS when embedding fails or times out", async () => {
+  it("degrades search_store_help to FTS when embedding fails or returns mismatched dimensions", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const deps = createDeps();
@@ -323,6 +436,25 @@ describe("ChatToolExecutor", () => {
         maxPerSource: 2,
       });
       expect(outcome.sources).toHaveLength(1);
+
+      const dimDeps = createDeps({ expectedEmbeddingDimensions: 768 });
+      dimDeps.embedding.embed.mockResolvedValue([Array(1536).fill(0.1)]);
+      dimDeps.knowledgeRetriever.searchHybrid.mockResolvedValue([sampleHelpChunk]);
+      const dimExecutor = new ChatToolExecutor(dimDeps);
+
+      await dimExecutor.execute(
+        {
+          function: {
+            name: CHAT_TOOL_NAMES.SEARCH_STORE_HELP,
+            arguments: { query: "frete" },
+          },
+        },
+        { userId: "user-1", userMessage: "Como funciona o frete?" },
+      );
+
+      expect(dimDeps.knowledgeRetriever.searchHybrid).toHaveBeenCalledWith(
+        expect.objectContaining({ query: "frete", queryEmbedding: [] }),
+      );
     } finally {
       warnSpy.mockRestore();
     }

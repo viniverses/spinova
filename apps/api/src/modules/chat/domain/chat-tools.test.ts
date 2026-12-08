@@ -1,17 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  CHAT_TOOLS,
   CHAT_TOOL_NAMES,
   formatCartToolResult,
   formatCatalogToolResult,
   formatOrdersToolResult,
   formatRecommendationsToolResult,
+  formatValidationErrorToolResult,
   formatWishlistToolResult,
   getToolActivityLabel,
-  parseQueryCatalogArgs,
-  parseRecommendationsArgs,
-  parseSearchHelpArgs,
 } from "./chat-tools.ts";
 import type { ChatRecommendedProduct } from "./chat.types.ts";
 
@@ -35,79 +32,7 @@ const makeProduct = (
 });
 
 describe("chat-tools", () => {
-  it("exposes all six expected tool definitions with valid JSON schemas", () => {
-    const names = CHAT_TOOLS.map((tool) => tool.function.name);
-    expect(names).toEqual([
-      CHAT_TOOL_NAMES.QUERY_CATALOG,
-      CHAT_TOOL_NAMES.GET_PERSONALIZED_RECOMMENDATIONS,
-      CHAT_TOOL_NAMES.SEARCH_STORE_HELP,
-      CHAT_TOOL_NAMES.GET_MY_ORDERS,
-      CHAT_TOOL_NAMES.GET_MY_WISHLIST,
-      CHAT_TOOL_NAMES.GET_MY_CART,
-    ]);
-    for (const tool of CHAT_TOOLS) {
-      expect(tool.type).toBe("function");
-      expect(tool.function.description.length).toBeGreaterThan(20);
-      expect(tool.function.parameters.type).toBe("object");
-    }
-  });
-
-  it("parses query_catalog arguments safely with bounds and enum validation", () => {
-    expect(
-      parseQueryCatalogArgs({
-        query: "  FKA twigs  ",
-        sortBy: "price_asc",
-        format: "vinyl",
-        edition: "colored",
-        isImported: true,
-        onSale: false,
-        inStockOnly: true,
-        minPrice: 150.5,
-        maxPrice: 250,
-        limit: 99,
-      }),
-    ).toEqual({
-      query: "FKA twigs",
-      filter: {
-        sortBy: "price_asc",
-        format: "vinyl",
-        edition: "colored",
-        isImported: true,
-        onSale: false,
-        inStockOnly: true,
-        minPrice: 150.5,
-        maxPrice: 250,
-      },
-      limit: 6,
-    });
-
-    expect(
-      parseQueryCatalogArgs({
-        query: "   ",
-        sortBy: "invalid",
-        format: "mp3",
-        maxPrice: -10,
-      }),
-    ).toEqual({
-      query: undefined,
-      filter: {},
-      limit: 4,
-    });
-  });
-
-  it("parses recommendation and help arguments with defaults and fallbacks", () => {
-    expect(parseRecommendationsArgs({ genreOrMood: "jazz", limit: 10 })).toEqual(
-      {
-        genreOrMood: "jazz",
-        limit: 6,
-      },
-    );
-    expect(parseSearchHelpArgs({}, "Qual o prazo de entrega?")).toEqual({
-      query: "Qual o prazo de entrega?",
-    });
-  });
-
-  it("formats catalog and recommendation tool results with stockQuantity and releaseDate", () => {
+  it("formats catalog and recommendation tool results with stockQuantity, releaseDate, and description", () => {
     const blonde = makeProduct({
       id: "prod-blonde",
       title: "Blonde",
@@ -115,6 +40,7 @@ describe("chat-tools", () => {
       price: "266.90",
       stockQuantity: 11,
       releaseDate: "2016-08-20",
+      description: "  Edição especial em vinil 180g com encarte duplo.  ",
     });
     const outOfStockNoDate = makeProduct({
       id: "prod-oos",
@@ -122,30 +48,45 @@ describe("chat-tools", () => {
       stockQuantity: 0,
       inStock: false,
       releaseDate: null,
+      description: null,
     });
 
     const catalogJson = JSON.parse(
       formatCatalogToolResult({
         products: [blonde, outOfStockNoDate],
+        totalMatching: 12,
+        hasMore: true,
+        includedPriceTies: true,
       }),
     ) as {
       totalReturned: number;
+      totalMatching: number;
+      hasMore: boolean;
+      includedPriceTies: boolean;
+      note: string;
       products: Array<{
         title: string;
         priceBrl: string;
         stockQuantity: number;
         inStock: boolean;
         releaseDate?: string;
+        description?: string;
       }>;
     };
 
     expect(catalogJson.totalReturned).toBe(2);
+    expect(catalogJson.totalMatching).toBe(12);
+    expect(catalogJson.hasMore).toBe(true);
+    expect(catalogJson.includedPriceTies).toBe(true);
+    expect(catalogJson.note).toContain("empate");
+    expect(catalogJson.note).toContain("2 de 12");
     expect(catalogJson.products[0]).toMatchObject({
       title: "Blonde",
       priceBrl: "R$ 266,90",
       stockQuantity: 11,
       inStock: true,
       releaseDate: "2016-08-20",
+      description: "Edição especial em vinil 180g com encarte duplo.",
     });
     expect(catalogJson.products[1]).toMatchObject({
       title: "Rare Pressing",
@@ -153,20 +94,32 @@ describe("chat-tools", () => {
       inStock: false,
     });
     expect(catalogJson.products[1]).not.toHaveProperty("releaseDate");
+    expect(catalogJson.products[1]).not.toHaveProperty("description");
 
     const recsJson = JSON.parse(
       formatRecommendationsToolResult({
         products: [blonde],
         userContext: null,
+        requestedGenreOrMood: "Jazz",
+        matchedGenreOrMood: false,
+        usedCatalogFallback: true,
       }),
-    ) as { products: Array<{ stockQuantity: number; releaseDate?: string }> };
+    ) as {
+      requestedGenreOrMood: string;
+      matchedGenreOrMood: boolean;
+      note: string;
+      products: Array<{ stockQuantity: number; releaseDate?: string }>;
+    };
+    expect(recsJson.requestedGenreOrMood).toBe("Jazz");
+    expect(recsJson.matchedGenreOrMood).toBe(false);
+    expect(recsJson.note).toContain('Não encontramos discos que correspondam diretamente a "Jazz"');
     expect(recsJson.products[0]).toMatchObject({
       stockQuantity: 11,
       releaseDate: "2016-08-20",
     });
   });
 
-  it("adds semantic fallback note when vector fallback was used", () => {
+  it("adds semantic fallback note when vector fallback was used and formats validation errors", () => {
     const semanticPayload = JSON.parse(
       formatCatalogToolResult({
         products: [makeProduct()],
@@ -180,6 +133,16 @@ describe("chat-tools", () => {
 
     expect(semanticPayload.matchedBySemanticSimilarity).toBe(true);
     expect(semanticPayload.note).toContain("aproximações semânticas");
+
+    const validationError = JSON.parse(
+      formatValidationErrorToolResult(CHAT_TOOL_NAMES.QUERY_CATALOG, [
+        "Parâmetro 'format' inválido.",
+      ]),
+    ) as { error: string; issues: string[]; hint: string };
+
+    expect(validationError.error).toContain("query_catalog");
+    expect(validationError.issues).toEqual(["Parâmetro 'format' inválido."]);
+    expect(validationError.hint).toContain("Corrija");
   });
 
   it("formats orders, wishlist, and cart tool results clearly", () => {

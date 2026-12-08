@@ -183,6 +183,7 @@ export interface ChatToolCall {
     name: string;
     arguments: Record<string, unknown>;
   };
+  parseError?: string;
 }
 
 export type LlmMessage =
@@ -202,6 +203,7 @@ export type ChatLlmStreamChunk =
 
 export interface ChatLlmTurnOptions {
   tools?: ChatToolDefinition[];
+  toolChoice?: "auto" | "none";
   temperature?: number;
   numPredict?: number;
 }

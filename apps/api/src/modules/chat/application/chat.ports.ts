@@ -1,4 +1,10 @@
 import type {
+  ParsedQueryCatalogArgs,
+  ParsedRecommendationsArgs,
+  ParsedSearchHelpArgs,
+  ToolValidationResult,
+} from "../domain/chat-tools.ts";
+import type {
   AppendChatMessageInput,
   CatalogStructuredFilter,
   ChatCartItemSummary,
@@ -7,12 +13,27 @@ import type {
   ChatOrderSummary,
   ChatRecommendedProduct,
   ChatThreadSummary,
+  ChatToolDefinition,
   ChatUserContext,
   KnowledgeSourceType,
   LlmMessage,
   RetrievedKnowledgeChunk,
   StoredChatMessage,
 } from "../domain/chat.types.ts";
+
+export interface ChatToolRegistryPort {
+  readonly definitions: ChatToolDefinition[];
+  parseQueryCatalogArgs(
+    raw: Record<string, unknown>,
+  ): ToolValidationResult<ParsedQueryCatalogArgs>;
+  parseRecommendationsArgs(
+    raw: Record<string, unknown>,
+  ): ToolValidationResult<ParsedRecommendationsArgs>;
+  parseSearchHelpArgs(
+    raw: Record<string, unknown>,
+    fallbackQuery: string,
+  ): ToolValidationResult<ParsedSearchHelpArgs>;
+}
 
 export interface LlmChatPort {
   streamChatTurn(
@@ -73,16 +94,24 @@ export interface VectorCatalogSearchInput {
   limit: number;
 }
 
+export interface CatalogSearchResult {
+  products: ChatRecommendedProduct[];
+  totalMatching: number;
+  hasMore: boolean;
+  includedPriceTies?: boolean;
+}
+
 export interface ChatCatalogPort {
   findByIds(productIds: string[]): Promise<ChatRecommendedProduct[]>;
   findByTextMatch(
     query: string,
     limit: number,
     filter?: CatalogStructuredFilter | null,
-  ): Promise<ChatRecommendedProduct[]>;
+    excludeProductIds?: string[],
+  ): Promise<CatalogSearchResult>;
   findByFilters(
     input: FindByFiltersInput,
-  ): Promise<ChatRecommendedProduct[]>;
+  ): Promise<CatalogSearchResult>;
   searchByVector(
     input: VectorCatalogSearchInput,
   ): Promise<ChatRecommendedProduct[]>;

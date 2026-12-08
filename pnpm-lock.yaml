@@ -62,6 +62,9 @@ importers:
       tsx:
         specifier: ^4.23.13
         version: 4.23.13
+      zod:
+        specifier: ^4.5.4
+        version: 4.5.4
     devDependencies:
       '@spinova/eslint-config':
         specifier: workspace:*

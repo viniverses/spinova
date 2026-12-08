@@ -19,6 +19,7 @@ export interface AiToolCall {
     name: string;
     arguments: Record<string, unknown>;
   };
+  parseError?: string;
 }
 
 export type AiMessage =
@@ -38,6 +39,7 @@ export type AiChatStreamChunk =
 
 export interface AiChatTurnOptions {
   tools?: AiToolDefinition[];
+  toolChoice?: "auto" | "none";
   temperature?: number;
   numPredict?: number;
 }
@@ -93,14 +95,40 @@ export interface OpenAiCompatibleClientConfig {
   fetchImpl?: typeof fetch;
 }
 
-const parseArguments = (raw: string): Record<string, unknown> => {
+const parseArguments = (
+  raw: string,
+  truncated: boolean,
+): { arguments: Record<string, unknown>; parseError?: string } => {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return truncated
+      ? {
+          arguments: {},
+          parseError: "Argumentos JSON truncados pelo limite de tokens.",
+        }
+      : { arguments: {} };
+  }
+
   try {
-    const parsed: unknown = JSON.parse(raw);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
+    const parsed: unknown = JSON.parse(trimmed);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+    ) {
+      return { arguments: parsed as Record<string, unknown> };
+    }
+    return {
+      arguments: {},
+      parseError: "Os argumentos da ferramenta devem ser um objeto JSON.",
+    };
   } catch {
-    return {};
+    return {
+      arguments: {},
+      parseError: truncated
+        ? "Argumentos JSON truncados pelo limite de tokens."
+        : "Argumentos JSON malformados na chamada de ferramenta.",
+    };
   }
 };
 
@@ -220,9 +248,23 @@ export class OpenAiCompatibleClient
         });
       }
 
-      return [...res.data]
+      const sorted = [...res.data]
         .sort((a, b) => a.index - b.index)
         .map((item) => item.embedding);
+
+      for (const vector of sorted) {
+        if (
+          !Array.isArray(vector) ||
+          vector.length === 0 ||
+          !vector.every((value) => typeof value === "number" && Number.isFinite(value))
+        ) {
+          throw new AiProviderError("Invalid embedding vector from AI provider", {
+            code: "INVALID_RESPONSE",
+          });
+        }
+      }
+
+      return sorted;
     } catch (error) {
       if (signal?.aborted) throw error;
       throw toProviderError(error, "/embeddings");
@@ -239,6 +281,7 @@ export class OpenAiCompatibleClient
         ? options.tools.map((t) => ({ type: "function", function: t.function }))
         : undefined;
 
+      const toolChoice = options?.toolChoice ?? "auto";
       const stream = await this.client.chat.completions.create(
         {
           model: this.model,
@@ -246,7 +289,7 @@ export class OpenAiCompatibleClient
           stream: true,
           temperature: options?.temperature ?? this.temperature,
           max_tokens: options?.numPredict ?? this.maxTokens,
-          ...(tools ? { tools, tool_choice: "auto" as const } : {}),
+          ...(tools ? { tools, tool_choice: toolChoice } : {}),
         },
         { signal, timeout: this.timeoutMs },
       );
@@ -255,18 +298,25 @@ export class OpenAiCompatibleClient
         number,
         { id?: string; name: string; args: string }
       >();
+      let finishReason: string | null = null;
 
       for await (const chunk of stream) {
         if (signal?.aborted) return;
-        const delta = chunk.choices?.[0]?.delta;
+        const choice = chunk.choices?.[0];
+        if (choice?.finish_reason) {
+          finishReason = choice.finish_reason;
+        }
+        const delta = choice?.delta;
         if (!delta) continue;
 
-        for (const tc of delta.tool_calls ?? []) {
-          const entry = toolCalls.get(tc.index) ?? { name: "", args: "" };
-          if (tc.id) entry.id = tc.id;
-          if (tc.function?.name) entry.name += tc.function.name;
-          if (tc.function?.arguments) entry.args += tc.function.arguments;
-          toolCalls.set(tc.index, entry);
+        if (toolChoice !== "none") {
+          for (const tc of delta.tool_calls ?? []) {
+            const entry = toolCalls.get(tc.index) ?? { name: "", args: "" };
+            if (tc.id) entry.id = tc.id;
+            if (tc.function?.name) entry.name += tc.function.name;
+            if (tc.function?.arguments) entry.args += tc.function.arguments;
+            toolCalls.set(tc.index, entry);
+          }
         }
 
         if (delta.content && toolCalls.size === 0) {
@@ -276,17 +326,22 @@ export class OpenAiCompatibleClient
 
       if (signal?.aborted) return;
 
-      if (toolCalls.size > 0) {
+      if (toolCalls.size > 0 && toolChoice !== "none") {
+        const truncated = finishReason === "length";
         const assembled: AiToolCall[] = [...toolCalls.entries()]
           .sort(([a], [b]) => a - b)
           .filter(([, entry]) => entry.name.trim().length > 0)
-          .map(([, entry]) => ({
-            ...(entry.id ? { id: entry.id } : {}),
-            function: {
-              name: entry.name.trim(),
-              arguments: parseArguments(entry.args),
-            },
-          }));
+          .map(([, entry]) => {
+            const parsed = parseArguments(entry.args, truncated);
+            return {
+              ...(entry.id ? { id: entry.id } : {}),
+              function: {
+                name: entry.name.trim(),
+                arguments: parsed.arguments,
+              },
+              ...(parsed.parseError ? { parseError: parsed.parseError } : {}),
+            };
+          });
         if (assembled.length > 0) {
           yield { type: "tool_calls", toolCalls: assembled };
         }

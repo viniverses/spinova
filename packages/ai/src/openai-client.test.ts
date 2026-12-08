@@ -187,6 +187,28 @@ describe("OpenAiCompatibleClient", () => {
       name: "AiProviderError",
       code: "INVALID_RESPONSE",
     });
+
+    const badVectorClient = new OpenAiCompatibleClient({
+      baseUrl: "http://localhost:11434/v1",
+      model: "qwen2.5:7b",
+      embedModel: "nomic-embed-text",
+      timeoutMs: 5000,
+      fetchImpl: vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            object: "list",
+            data: [{ object: "embedding", index: 0, embedding: [] }],
+            model: "nomic-embed-text",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ) as unknown as typeof fetch,
+    });
+
+    await expect(badVectorClient.embed(["a"])).rejects.toMatchObject({
+      name: "AiProviderError",
+      code: "INVALID_RESPONSE",
+    });
   });
 
   it("uses embedTimeoutMs independently of timeoutMs for /embeddings", async () => {
@@ -400,7 +422,7 @@ describe("OpenAiCompatibleClient", () => {
     expect(Array.isArray(sentBody.tools)).toBe(true);
   });
 
-  it("normalizes malformed JSON tool arguments to an empty object", async () => {
+  it("preserves parseError on malformed or token-truncated JSON tool arguments", async () => {
     const body = makeSseStream([
       {
         id: "chatcmpl-3",
@@ -416,7 +438,7 @@ describe("OpenAiCompatibleClient", () => {
                   index: 0,
                   id: "call-bad",
                   type: "function",
-                  function: { name: "get_my_orders", arguments: "{broken-json" },
+                  function: { name: "query_catalog", arguments: "{broken-json" },
                 },
               ],
             },
@@ -453,11 +475,141 @@ describe("OpenAiCompatibleClient", () => {
         toolCalls: [
           {
             id: "call-bad",
-            function: { name: "get_my_orders", arguments: {} },
+            function: { name: "query_catalog", arguments: {} },
+            parseError: expect.stringContaining("malformados"),
           },
         ],
       },
     ]);
+
+    const truncatedBody = makeSseStream([
+      {
+        id: "chatcmpl-4",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "qwen2.5:7b",
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "call-trunc",
+                  type: "function",
+                  function: { name: "query_catalog", arguments: '{"query":"SZA' },
+                },
+              ],
+            },
+            finish_reason: "length",
+          },
+        ],
+      },
+      "[DONE]",
+    ]);
+
+    const truncatedClient = new OpenAiCompatibleClient({
+      baseUrl: "http://localhost:11434/v1",
+      model: "qwen2.5:7b",
+      embedModel: "nomic-embed-text",
+      timeoutMs: 5000,
+      fetchImpl: vi.fn().mockResolvedValue(
+        new Response(truncatedBody, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+      ) as unknown as typeof fetch,
+    });
+
+    const truncatedChunks = [];
+    for await (const chunk of truncatedClient.streamChatTurn([
+      { role: "user", content: "SZA" },
+    ])) {
+      truncatedChunks.push(chunk);
+    }
+
+    expect(truncatedChunks).toEqual([
+      {
+        type: "tool_calls",
+        toolCalls: [
+          {
+            id: "call-trunc",
+            function: { name: "query_catalog", arguments: {} },
+            parseError: expect.stringContaining("truncados"),
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("forwards toolChoice='none' and suppresses tool calls on synthesis rounds", async () => {
+    const body = makeSseStream([
+      {
+        id: "chatcmpl-5",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "qwen2.5:7b",
+        choices: [
+          {
+            index: 0,
+            delta: {
+              content: "Resposta final",
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "call-ignored",
+                  type: "function",
+                  function: { name: "query_catalog", arguments: "{}" },
+                },
+              ],
+            },
+            finish_reason: "stop",
+          },
+        ],
+      },
+      "[DONE]",
+    ]);
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(body, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      }),
+    );
+
+    const client = new OpenAiCompatibleClient({
+      baseUrl: "http://localhost:11434/v1",
+      model: "qwen2.5:7b",
+      embedModel: "nomic-embed-text",
+      timeoutMs: 5000,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    const chunks = [];
+    for await (const chunk of client.streamChatTurn(
+      [{ role: "user", content: "Resuma" }],
+      {
+        toolChoice: "none",
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "query_catalog",
+              description: "Consulta catálogo",
+              parameters: { type: "object", properties: {} },
+            },
+          },
+        ],
+      },
+    )) {
+      chunks.push(chunk);
+    }
+
+    expect(chunks).toEqual([{ type: "delta", content: "Resposta final" }]);
+    const sentBody = JSON.parse(
+      String((fetchMock.mock.calls[0]?.[1] as RequestInit).body),
+    ) as Record<string, unknown>;
+    expect(sentBody.tool_choice).toBe("none");
   });
 
   it("throws AiProviderError with TIMEOUT when request exceeds timeoutMs", async () => {

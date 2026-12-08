@@ -1,5 +1,6 @@
 import { createAiClient } from "@spinova/ai";
 import { auth } from "@spinova/auth";
+import { KNOWLEDGE_EMBEDDING_DIMENSIONS } from "@spinova/database";
 
 import { createApp } from "./app.ts";
 import {
@@ -61,6 +62,7 @@ import {
   createChatRoutes,
 } from "./modules/chat/index.ts";
 import { SpinovaAiAdapter } from "./modules/chat/infra/ai/spinova-ai.adapter.ts";
+import { ZodChatToolRegistry } from "./modules/chat/infra/ai/zod-chat-tool.registry.ts";
 import { DrizzleChatThreadRepository } from "./modules/chat/infra/repositories/drizzle-chat-thread.repository.ts";
 import { DrizzleKnowledgeRetriever } from "./modules/chat/infra/repositories/drizzle-knowledge.retriever.ts";
 import { DrizzleChatUserContextReader } from "./modules/chat/infra/readers/drizzle-chat-user-context.reader.ts";
@@ -129,6 +131,7 @@ export const createRouteModules = (
 
   const aiClient = createAiClient();
   const aiAdapter = new SpinovaAiAdapter(aiClient);
+  const chatToolRegistry = new ZodChatToolRegistry();
   const knowledgeRetriever = new DrizzleKnowledgeRetriever();
   const chatUserContext = new DrizzleChatUserContextReader();
   const chatCatalog = new DrizzleChatCatalogReader();
@@ -143,7 +146,9 @@ export const createRouteModules = (
     userContext: chatUserContext,
     catalog: chatCatalog,
     llmChat: aiAdapter,
+    toolRegistry: chatToolRegistry,
     threadStore: chatThreadRepository,
+    expectedEmbeddingDimensions: KNOWLEDGE_EMBEDDING_DIMENSIONS,
   });
 
   return {

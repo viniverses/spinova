@@ -5,10 +5,8 @@ import {
   formatHelpToolResult,
   formatOrdersToolResult,
   formatRecommendationsToolResult,
+  formatValidationErrorToolResult,
   formatWishlistToolResult,
-  parseQueryCatalogArgs,
-  parseRecommendationsArgs,
-  parseSearchHelpArgs,
 } from "../domain/chat-tools.ts";
 import type {
   ChatRecommendedProduct,
@@ -18,6 +16,7 @@ import type {
 } from "../domain/chat.types.ts";
 import type {
   ChatCatalogPort,
+  ChatToolRegistryPort,
   ChatUserContextPort,
   EmbeddingPort,
   KnowledgeRetrieverPort,
@@ -28,6 +27,8 @@ export interface ChatToolExecutorDependencies {
   knowledgeRetriever: KnowledgeRetrieverPort;
   userContext: ChatUserContextPort;
   catalog: ChatCatalogPort;
+  toolRegistry: ChatToolRegistryPort;
+  expectedEmbeddingDimensions?: number;
 }
 
 export interface ToolExecutionContext {
@@ -48,6 +49,15 @@ const MAX_UI_PRODUCTS_PER_TOOL = 6;
 
 const emptyOutcome = (payload: Record<string, unknown>): ToolExecutionOutcome => ({
   content: JSON.stringify(payload),
+  products: [],
+  sources: [],
+});
+
+const validationFailureOutcome = (
+  toolName: string,
+  issues: string[],
+): ToolExecutionOutcome => ({
+  content: formatValidationErrorToolResult(toolName, issues),
   products: [],
   sources: [],
 });
@@ -84,6 +94,10 @@ export class ChatToolExecutor {
 
     const { name: toolName, arguments: args } = call.function;
 
+    if (call.parseError) {
+      return validationFailureOutcome(toolName, [call.parseError]);
+    }
+
     try {
       switch (toolName) {
         case CHAT_TOOL_NAMES.QUERY_CATALOG:
@@ -113,7 +127,20 @@ export class ChatToolExecutor {
   private async safeEmbed(text: string, signal?: AbortSignal): Promise<number[]> {
     try {
       const vectors = await this.deps.embedding.embed([text], signal);
-      return vectors[0] ?? [];
+      const vector = vectors[0] ?? [];
+      if (vector.length === 0 || !vector.every(Number.isFinite)) {
+        return [];
+      }
+      if (
+        this.deps.expectedEmbeddingDimensions !== undefined &&
+        vector.length !== this.deps.expectedEmbeddingDimensions
+      ) {
+        console.warn(
+          `[chat] Embedding dimension mismatch: expected ${this.deps.expectedEmbeddingDimensions}, received ${vector.length}. Skipping vector search.`,
+        );
+        return [];
+      }
+      return vector;
     } catch (error) {
       if (!signal?.aborted) {
         console.warn("[chat] Embed failed; skipping vector search", error);
@@ -131,14 +158,38 @@ export class ChatToolExecutor {
     rawArgs: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<ToolExecutionOutcome> {
-    const { query, filter, limit } = parseQueryCatalogArgs(rawArgs);
+    const parsed = this.deps.toolRegistry.parseQueryCatalogArgs(rawArgs);
+    if (!parsed.ok) {
+      return validationFailureOutcome(
+        CHAT_TOOL_NAMES.QUERY_CATALOG,
+        parsed.issues,
+      );
+    }
+
+    const { query, filter, limit } = parsed.data;
     let products: ChatRecommendedProduct[];
+    let totalMatching: number | undefined;
+    let hasMore: boolean | undefined;
+    let includedPriceTies: boolean | undefined;
     let usedVectorFallback = false;
 
     if (!query) {
-      products = await this.deps.catalog.findByFilters({ filter, limit });
+      const result = await this.deps.catalog.findByFilters({ filter, limit });
+      products = result.products;
+      totalMatching = result.totalMatching;
+      hasMore = result.hasMore;
+      includedPriceTies = result.includedPriceTies;
     } else {
-      products = await this.deps.catalog.findByTextMatch(query, limit, filter);
+      const lexical = await this.deps.catalog.findByTextMatch(
+        query,
+        limit,
+        filter,
+      );
+      products = lexical.products;
+      totalMatching = lexical.totalMatching;
+      hasMore = lexical.hasMore;
+      includedPriceTies = lexical.includedPriceTies;
+
       if (products.length === 0 && !signal?.aborted) {
         const vector = await this.safeEmbed(query, signal);
         if (!signal?.aborted && vector.length > 0) {
@@ -149,12 +200,22 @@ export class ChatToolExecutor {
             minVectorSimilarity: PRODUCT_MIN_SIMILARITY,
             limit,
           });
+          totalMatching = undefined;
+          hasMore = undefined;
+          includedPriceTies = undefined;
         }
       }
     }
 
     return {
-      content: formatCatalogToolResult({ products, query, usedVectorFallback }),
+      content: formatCatalogToolResult({
+        products,
+        query,
+        totalMatching,
+        hasMore,
+        includedPriceTies,
+        usedVectorFallback,
+      }),
       products: products.slice(0, MAX_UI_PRODUCTS_PER_TOOL),
       sources: [],
     };
@@ -165,7 +226,15 @@ export class ChatToolExecutor {
     context: ToolExecutionContext,
     signal?: AbortSignal,
   ): Promise<ToolExecutionOutcome> {
-    const { genreOrMood, limit } = parseRecommendationsArgs(rawArgs);
+    const parsed = this.deps.toolRegistry.parseRecommendationsArgs(rawArgs);
+    if (!parsed.ok) {
+      return validationFailureOutcome(
+        CHAT_TOOL_NAMES.GET_PERSONALIZED_RECOMMENDATIONS,
+        parsed.issues,
+      );
+    }
+
+    const { genreOrMood, limit } = parsed.data;
     const userContext = await this.deps.userContext
       .getUserContext(context.userId)
       .catch(() => null);
@@ -178,6 +247,68 @@ export class ChatToolExecutor {
       ...(userContext?.cart?.map((i) => i.productId) ?? []),
     ]);
 
+    const collected: ChatRecommendedProduct[] = [];
+    const appendUnique = (items: ChatRecommendedProduct[]) => {
+      for (const item of items) {
+        if (collected.length >= limit || excluded.has(item.id)) continue;
+        excluded.add(item.id);
+        collected.push(item);
+      }
+    };
+
+    if (genreOrMood) {
+      const lexical = await this.deps.catalog
+        .findByTextMatch(
+          genreOrMood,
+          limit,
+          { inStockOnly: true },
+          [...excluded],
+        )
+        .catch(() => ({ products: [], totalMatching: 0, hasMore: false }));
+      appendUnique(lexical.products);
+
+      if (collected.length < limit && !signal?.aborted) {
+        const vector = await this.safeEmbed(genreOrMood, signal);
+        if (!signal?.aborted && vector.length > 0) {
+          const vectorProducts = await this.deps.catalog
+            .searchByVector({
+              queryEmbedding: vector,
+              filter: { inStockOnly: true },
+              excludeProductIds: [...excluded],
+              minVectorSimilarity: PRODUCT_MIN_SIMILARITY,
+              limit: limit - collected.length,
+            })
+            .catch(() => []);
+          appendUnique(vectorProducts);
+        }
+      }
+
+      const matchedGenreOrMood = collected.length > 0;
+      let usedCatalogFallback = false;
+
+      if (!matchedGenreOrMood && !signal?.aborted) {
+        const fallback = await this.deps.catalog.findRecommendations({
+          excludeProductIds: [...excluded],
+          preferredGenres: userContext?.preferredGenres ?? [],
+          limit,
+        });
+        appendUnique(fallback);
+        usedCatalogFallback = collected.length > 0;
+      }
+
+      return {
+        content: formatRecommendationsToolResult({
+          products: collected,
+          userContext,
+          requestedGenreOrMood: genreOrMood,
+          matchedGenreOrMood,
+          usedCatalogFallback,
+        }),
+        products: collected.slice(0, MAX_UI_PRODUCTS_PER_TOOL),
+        sources: [],
+      };
+    }
+
     const tasteSignals = userContext
       ? [
           ...userContext.purchasedArtists.slice(0, 5),
@@ -186,13 +317,8 @@ export class ChatToolExecutor {
         ]
       : [];
 
-    const collected: ChatRecommendedProduct[] = [];
-
-    if (genreOrMood || tasteSignals.length > 0) {
-      const embedText =
-        tasteSignals.length > 0
-          ? `${genreOrMood ?? context.userMessage}\nPerfil musical: ${[...new Set(tasteSignals)].join(", ")}`
-          : genreOrMood!;
+    if (tasteSignals.length > 0) {
+      const embedText = `${context.userMessage}\nPerfil musical: ${[...new Set(tasteSignals)].join(", ")}`;
       const vector = await this.safeEmbed(embedText, signal);
 
       if (!signal?.aborted && vector.length > 0) {
@@ -205,11 +331,7 @@ export class ChatToolExecutor {
             limit,
           })
           .catch(() => []);
-
-        for (const p of vectorProducts) {
-          excluded.add(p.id);
-          collected.push(p);
-        }
+        appendUnique(vectorProducts);
       }
     }
 
@@ -219,11 +341,14 @@ export class ChatToolExecutor {
         preferredGenres: userContext?.preferredGenres ?? [],
         limit: limit - collected.length,
       });
-      collected.push(...extra);
+      appendUnique(extra);
     }
 
     return {
-      content: formatRecommendationsToolResult({ products: collected, userContext }),
+      content: formatRecommendationsToolResult({
+        products: collected,
+        userContext,
+      }),
       products: collected.slice(0, MAX_UI_PRODUCTS_PER_TOOL),
       sources: [],
     };
@@ -234,7 +359,18 @@ export class ChatToolExecutor {
     context: ToolExecutionContext,
     signal?: AbortSignal,
   ): Promise<ToolExecutionOutcome> {
-    const { query } = parseSearchHelpArgs(rawArgs, context.userMessage);
+    const parsed = this.deps.toolRegistry.parseSearchHelpArgs(
+      rawArgs,
+      context.userMessage,
+    );
+    if (!parsed.ok) {
+      return validationFailureOutcome(
+        CHAT_TOOL_NAMES.SEARCH_STORE_HELP,
+        parsed.issues,
+      );
+    }
+
+    const { query } = parsed.data;
     const vector = await this.safeEmbed(query, signal);
     if (signal?.aborted) return emptyOutcome({ aborted: true });
 
@@ -257,7 +393,9 @@ export class ChatToolExecutor {
   private async executeGetMyOrders(
     context: ToolExecutionContext,
   ): Promise<ToolExecutionOutcome> {
-    const { recentOrders } = await this.deps.userContext.getOrders(context.userId);
+    const { recentOrders } = await this.deps.userContext.getOrders(
+      context.userId,
+    );
     return {
       content: formatOrdersToolResult(recentOrders),
       products: [],

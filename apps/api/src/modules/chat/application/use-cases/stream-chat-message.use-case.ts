@@ -2,7 +2,7 @@ import {
   ChatServiceUnavailableError,
   ChatThreadNotFoundError,
 } from "../../domain/chat.errors.ts";
-import { CHAT_TOOLS, getToolActivityLabel } from "../../domain/chat-tools.ts";
+import { getToolActivityLabel } from "../../domain/chat-tools.ts";
 import { buildStatefulCuratorMessages } from "../../domain/prompt-builder.ts";
 import type {
   AppendChatMessageInput,
@@ -17,12 +17,16 @@ import type {
 import type {
   ChatCatalogPort,
   ChatThreadStorePort,
+  ChatToolRegistryPort,
   ChatUserContextPort,
   EmbeddingPort,
   KnowledgeRetrieverPort,
   LlmChatPort,
 } from "../chat.ports.ts";
-import { ChatToolExecutor } from "../chat-tool-executor.ts";
+import {
+  ChatToolExecutor,
+  type ToolExecutionOutcome,
+} from "../chat-tool-executor.ts";
 
 export interface StreamChatMessage {
   execute(
@@ -37,13 +41,44 @@ export interface StreamChatMessageDependencies {
   userContext: ChatUserContextPort;
   catalog: ChatCatalogPort;
   llmChat: LlmChatPort;
+  toolRegistry: ChatToolRegistryPort;
   threadStore?: ChatThreadStorePort;
+  expectedEmbeddingDimensions?: number;
 }
 
 const MAX_TOOL_ROUNDS = 3;
 const MAX_TOOL_CALLS_PER_ROUND = 4;
 const MAX_RECOMMENDED_PRODUCTS = 6;
 const MAX_THREAD_TITLE_CHARS = 80;
+
+const stableStringify = (value: unknown): string => {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, entryVal]) => entryVal !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries
+    .map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`)
+    .join(",")}}`;
+};
+
+const getToolCallCacheKey = (call: ChatToolCall): string | null => {
+  if (call.parseError) return null;
+  return `${call.function.name}:${stableStringify(call.function.arguments ?? {})}`;
+};
+
+const toPersistedToolCalls = (calls: ChatToolCall[]): ChatToolCall[] =>
+  calls.map((call) => ({
+    ...(call.id ? { id: call.id } : {}),
+    function: {
+      name: call.function.name,
+      arguments: call.function.arguments,
+    },
+  }));
 
 const buildThreadTitle = (message: string): string => {
   const singleLine = message.replace(/\s+/g, " ").trim();
@@ -74,6 +109,8 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       knowledgeRetriever: deps.knowledgeRetriever,
       userContext: deps.userContext,
       catalog: deps.catalog,
+      toolRegistry: deps.toolRegistry,
+      expectedEmbeddingDimensions: deps.expectedEmbeddingDimensions,
     });
   }
 
@@ -134,6 +171,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
     let finalReply = "";
     let metadataFlushed = true;
     let stepCounter = 0;
+    const toolOutcomeCache = new Map<string, Promise<ToolExecutionOutcome>>();
 
     const flushMetadata = function* (): Generator<ChatStreamEvent, void, unknown> {
       if (metadataFlushed) return;
@@ -167,11 +205,12 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       const pendingCalls: ChatToolCall[] = [];
       let roundText = "";
 
+      const tools = this.deps.toolRegistry.definitions;
       const turnOptions = allowTools
         ? round === 0
-          ? { tools: CHAT_TOOLS, temperature: 0 }
-          : { tools: CHAT_TOOLS }
-        : undefined;
+          ? { tools, temperature: 0 }
+          : { tools }
+        : { tools, toolChoice: "none" as const };
 
       for await (const chunk of this.deps.llmChat.streamChatTurn(
         messages,
@@ -217,13 +256,23 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       }
 
       const outcomes = await Promise.all(
-        steps.map(({ call }) =>
-          this.toolExecutor.execute(
+        steps.map(({ call }) => {
+          const cacheKey = getToolCallCacheKey(call);
+          if (cacheKey) {
+            const cached = toolOutcomeCache.get(cacheKey);
+            if (cached) return cached;
+          }
+
+          const execution = this.toolExecutor.execute(
             call,
             { userId: input.userId, userMessage: trimmedMessage },
             signal,
-          ),
-        ),
+          );
+          if (cacheKey) {
+            toolOutcomeCache.set(cacheKey, execution);
+          }
+          return execution;
+        }),
       );
       if (signal?.aborted) return;
 
@@ -251,8 +300,9 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
         }
       }
 
-      messages.push({ role: "assistant", content: roundText, tool_calls: pendingCalls });
-      turnRecords.push({ role: "assistant", content: roundText, toolCalls: pendingCalls });
+      const persistedCalls = toPersistedToolCalls(pendingCalls);
+      messages.push({ role: "assistant", content: roundText, tool_calls: persistedCalls });
+      turnRecords.push({ role: "assistant", content: roundText, toolCalls: persistedCalls });
 
       for (let i = 0; i < pendingCalls.length; i += 1) {
         const call = pendingCalls[i]!;

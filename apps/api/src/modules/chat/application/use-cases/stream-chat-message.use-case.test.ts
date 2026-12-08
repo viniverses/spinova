@@ -4,7 +4,7 @@ import {
   ChatServiceUnavailableError,
   ChatThreadNotFoundError,
 } from "../../domain/chat.errors.ts";
-import { CHAT_TOOLS, CHAT_TOOL_NAMES } from "../../domain/chat-tools.ts";
+import { CHAT_TOOL_NAMES } from "../../domain/chat-tools.ts";
 import type {
   AppendChatMessageInput,
   ChatLlmStreamChunk,
@@ -15,6 +15,11 @@ import type {
   RetrievedKnowledgeChunk,
   StoredChatMessage,
 } from "../../domain/chat.types.ts";
+import {
+  CHAT_TOOLS,
+  defaultChatToolRegistry,
+} from "../../infra/ai/zod-chat-tool.registry.ts";
+import type { CatalogSearchResult } from "../chat.ports.ts";
 import { StreamChatMessageUseCase } from "./stream-chat-message.use-case.ts";
 
 const makeProduct = (
@@ -66,6 +71,14 @@ const emptyUserContext: ChatUserContext = {
   cart: [],
 };
 
+const catalogPage = (
+  products: ChatRecommendedProduct[],
+): CatalogSearchResult => ({
+  products,
+  totalMatching: products.length,
+  hasMore: false,
+});
+
 const createBaseDeps = () => ({
   embedding: { embed: vi.fn().mockResolvedValue([[0.1, 0.2, 0.3]]) },
   knowledgeRetriever: {
@@ -84,11 +97,12 @@ const createBaseDeps = () => ({
   },
   catalog: {
     findByIds: vi.fn().mockResolvedValue([]),
-    findByTextMatch: vi.fn().mockResolvedValue([]),
-    findByFilters: vi.fn().mockResolvedValue([]),
+    findByTextMatch: vi.fn().mockResolvedValue(catalogPage([])),
+    findByFilters: vi.fn().mockResolvedValue(catalogPage([])),
     searchByVector: vi.fn().mockResolvedValue([]),
     findRecommendations: vi.fn().mockResolvedValue([]),
   },
+  toolRegistry: defaultChatToolRegistry,
 });
 
 const createMemoryThreadStore = (threadId = "11111111-1111-4111-8111-111111111111") => {
@@ -222,7 +236,7 @@ describe("StreamChatMessageUseCase", () => {
 
   it("executes parallel tool calls, emits sources + products before text deltas, and feeds tool results back to the LLM", async () => {
     const deps = createBaseDeps();
-    deps.catalog.findByTextMatch.mockResolvedValue([carolinePang]);
+    deps.catalog.findByTextMatch.mockResolvedValue(catalogPage([carolinePang]));
     deps.knowledgeRetriever.searchHybrid.mockResolvedValue([sampleHelpChunk]);
 
     const { streamChatTurn, seenMessages } = scriptTurns([
@@ -254,18 +268,48 @@ describe("StreamChatMessageUseCase", () => {
     expect(events.at(-1)).toEqual({ type: "done" });
   });
 
-  it("enforces MAX_TOOL_ROUNDS by omitting tools on the final synthesis round", async () => {
+  it("deduplicates identical tool calls within the same turn while still replying to every tool_call_id", async () => {
     const deps = createBaseDeps();
-    deps.catalog.findByFilters.mockResolvedValue([akinaBest]);
+    deps.catalog.findByFilters.mockResolvedValue(catalogPage([akinaBest]));
 
-    const toolChunk: ChatLlmStreamChunk = {
-      type: "tool_calls",
-      toolCalls: [{ function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: { sortBy: "price_asc" } } }],
-    };
+    const { streamChatTurn, seenMessages } = scriptTurns([
+      [
+        {
+          type: "tool_calls",
+          toolCalls: [
+            { id: "tc-a", function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: { sortBy: "price_asc", format: "vinyl" } } },
+            { id: "tc-b", function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: { format: "vinyl", sortBy: "price_asc" } } },
+          ],
+        },
+      ],
+      [
+        {
+          type: "tool_calls",
+          toolCalls: [
+            { id: "tc-c", function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: { sortBy: "price_asc", format: "vinyl" } } },
+          ],
+        },
+      ],
+      [{ type: "delta", content: "O vinil mais barato é **BEST**." }],
+    ]);
+
+    const useCase = new StreamChatMessageUseCase({ ...deps, llmChat: { streamChatTurn } });
+    const events = await collectEvents(useCase, "Qual o vinil mais barato?");
+
+    expect(deps.catalog.findByFilters).toHaveBeenCalledTimes(1);
+    expect(seenMessages[1]?.filter((m) => m.role === "tool")).toHaveLength(2);
+    expect(seenMessages[2]?.filter((m) => m.role === "tool")).toHaveLength(3);
+    expect(events.at(-1)).toEqual({ type: "done" });
+  });
+
+  it("enforces MAX_TOOL_ROUNDS by passing toolChoice='none' on the final synthesis round", async () => {
+    const deps = createBaseDeps();
+    deps.catalog.findByFilters.mockResolvedValue(catalogPage([akinaBest]));
+
     const { streamChatTurn, seenOptions } = scriptTurns([
-      [toolChunk],
-      [toolChunk],
-      [toolChunk],
+      [{ type: "tool_calls", toolCalls: [{ function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: { sortBy: "price_asc" } } }] }],
+      [{ type: "tool_calls", toolCalls: [{ function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: { sortBy: "price_desc" } } }] }],
+      [{ type: "tool_calls", toolCalls: [{ function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: { sortBy: "release_desc" } } }] }],
       [{ type: "delta", content: "O vinil mais barato é **BEST**." }],
     ]);
 
@@ -277,7 +321,7 @@ describe("StreamChatMessageUseCase", () => {
       { tools: CHAT_TOOLS, temperature: 0 },
       { tools: CHAT_TOOLS },
       { tools: CHAT_TOOLS },
-      undefined,
+      { tools: CHAT_TOOLS, toolChoice: "none" },
     ]);
     expect(events.at(-1)).toEqual({ type: "done" });
   });
@@ -305,9 +349,9 @@ describe("StreamChatMessageUseCase", () => {
   it("persists turns atomically, replays tool_calls on follow-up, supports regenerate, and avoids orphan threads on failure", async () => {
     const deps = createBaseDeps();
     deps.catalog.findByFilters
-      .mockResolvedValueOnce([carolinePang, kaliUchis])
-      .mockResolvedValueOnce([akinaBest, markRonson])
-      .mockResolvedValueOnce([akinaBest]);
+      .mockResolvedValueOnce(catalogPage([carolinePang, kaliUchis]))
+      .mockResolvedValueOnce(catalogPage([akinaBest, markRonson]))
+      .mockResolvedValueOnce(catalogPage([akinaBest]));
 
     const { threadId, messages, store } = createMemoryThreadStore();
     const { streamChatTurn, seenMessages } = scriptTurns([
