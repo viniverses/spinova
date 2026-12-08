@@ -25,11 +25,6 @@ export const CHAT_TOOL_NAMES = {
 export type ChatToolName =
   (typeof CHAT_TOOL_NAMES)[keyof typeof CHAT_TOOL_NAMES];
 
-export interface ToolActivityLabels {
-  active: string;
-  complete: string;
-}
-
 export type ToolValidationResult<T> =
   | { ok: true; data: T }
   | { ok: false; issues: string[] };
@@ -51,9 +46,11 @@ export interface ParsedSearchHelpArgs {
 
 export const DEFAULT_CATALOG_TOOL_LIMIT = 4;
 export const MAX_CATALOG_TOOL_LIMIT = 6;
-const MAX_PRODUCT_DESCRIPTION_CHARS = 180;
 
-const TOOL_ACTIVITY_LABELS: Record<ChatToolName, ToolActivityLabels> = {
+const TOOL_ACTIVITY_LABELS: Record<
+  ChatToolName,
+  { active: string; complete: string }
+> = {
   [CHAT_TOOL_NAMES.QUERY_CATALOG]: {
     active: "Consultando catálogo Spinova...",
     complete: "Catálogo Spinova consultado",
@@ -80,7 +77,9 @@ const TOOL_ACTIVITY_LABELS: Record<ChatToolName, ToolActivityLabels> = {
   },
 };
 
-export const getToolActivityLabel = (toolName: string): ToolActivityLabels =>
+export const getToolActivityLabel = (
+  toolName: string,
+): { active: string; complete: string } =>
   TOOL_ACTIVITY_LABELS[toolName as ChatToolName] ?? {
     active: "Consultando base Spinova...",
     complete: "Consulta concluída",
@@ -93,25 +92,12 @@ export const formatValidationErrorToolResult = (
   JSON.stringify({
     error: `Parâmetros inválidos para '${toolName}'.`,
     issues,
-    hint: "Corrija os parâmetros conforme o schema da ferramenta e chame novamente se necessário.",
   });
-
-const truncateDescription = (
-  description: string | null | undefined,
-): string | undefined => {
-  if (!description) return undefined;
-  const normalized = description.replace(/\s+/g, " ").trim();
-  if (!normalized) return undefined;
-  return normalized.length <= MAX_PRODUCT_DESCRIPTION_CHARS
-    ? normalized
-    : `${normalized.slice(0, MAX_PRODUCT_DESCRIPTION_CHARS - 1).trimEnd()}…`;
-};
 
 const serializeProduct = (product: ChatRecommendedProduct) => {
   const hasPromo =
     product.compareAtPrice !== null &&
     Number(product.compareAtPrice) > Number(product.price);
-  const shortDescription = truncateDescription(product.description);
 
   return {
     title: product.title,
@@ -130,86 +116,41 @@ const serializeProduct = (product: ChatRecommendedProduct) => {
     stockQuantity: product.stockQuantity,
     ...(product.releaseDate ? { releaseDate: product.releaseDate } : {}),
     ...(product.genre ? { genre: product.genre } : {}),
-    ...(shortDescription ? { description: shortDescription } : {}),
   };
 };
 
 export const formatCatalogToolResult = (input: {
   products: ChatRecommendedProduct[];
   query?: string;
-  totalMatching?: number;
-  hasMore?: boolean;
-  includedPriceTies?: boolean;
   usedVectorFallback?: boolean;
-}): string => {
-  const totalReturned = input.products.length;
-  const hasMore =
-    input.hasMore ??
-    (input.totalMatching !== undefined && input.totalMatching > totalReturned);
-  const notes: string[] = [];
-
-  if (input.usedVectorFallback) {
-    notes.push(
-      "Sem correspondência exata; resultados são aproximações semânticas.",
-    );
-  }
-  if (input.includedPriceTies) {
-    notes.push(
-      "Há empate no preço extremo; todos os produtos empatados dentro do limite foram incluídos.",
-    );
-  }
-  if (hasMore && input.totalMatching !== undefined) {
-    notes.push(
-      `Exibindo ${totalReturned} de ${input.totalMatching} produtos correspondentes no catálogo.`,
-    );
-  } else if (hasMore) {
-    notes.push(
-      "Há mais produtos correspondentes no catálogo além dos exibidos acima.",
-    );
-  }
-
-  return JSON.stringify({
-    totalReturned,
-    ...(input.totalMatching !== undefined
-      ? { totalMatching: input.totalMatching }
-      : {}),
-    ...(hasMore ? { hasMore: true } : {}),
-    ...(input.includedPriceTies ? { includedPriceTies: true } : {}),
+}): string =>
+  JSON.stringify({
+    totalReturned: input.products.length,
     ...(input.query ? { query: input.query } : {}),
-    ...(input.usedVectorFallback ? { matchedBySemanticSimilarity: true } : {}),
-    ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
+    ...(input.usedVectorFallback
+      ? {
+          matchedBySemanticSimilarity: true,
+          note: "Sem correspondência exata; resultados são aproximações semânticas.",
+        }
+      : {}),
     products: input.products.map(serializeProduct),
   });
-};
 
 export const formatRecommendationsToolResult = (input: {
   products: ChatRecommendedProduct[];
   userContext: ChatUserContext | null;
   requestedGenreOrMood?: string;
   matchedGenreOrMood?: boolean;
-  usedCatalogFallback?: boolean;
-}): string => {
-  let note: string | undefined;
-
-  if (input.requestedGenreOrMood) {
-    if (input.matchedGenreOrMood === false) {
-      note = `Não encontramos discos que correspondam diretamente a "${input.requestedGenreOrMood}" no catálogo atual; as sugestões abaixo são destaques gerais em estoque da loja. Informe isso com transparência ao cliente.`;
-    } else if (input.usedCatalogFallback) {
-      note = `Parte dos discos corresponde a "${input.requestedGenreOrMood}" e o restante complementa com sugestões gerais em estoque.`;
-    }
-  }
-
-  return JSON.stringify({
+}): string =>
+  JSON.stringify({
     totalReturned: input.products.length,
-    ...(input.requestedGenreOrMood
+    ...(input.requestedGenreOrMood && input.matchedGenreOrMood === false
       ? {
           requestedGenreOrMood: input.requestedGenreOrMood,
-          ...(input.matchedGenreOrMood !== undefined
-            ? { matchedGenreOrMood: input.matchedGenreOrMood }
-            : {}),
+          matchedGenreOrMood: false,
+          note: `Sem correspondência direta para "${input.requestedGenreOrMood}"; sugestões abaixo são destaques gerais em estoque.`,
         }
       : {}),
-    ...(note ? { note } : {}),
     ...(input.userContext
       ? {
           userProfile: {
@@ -220,7 +161,6 @@ export const formatRecommendationsToolResult = (input: {
       : {}),
     products: input.products.map(serializeProduct),
   });
-};
 
 export const formatHelpToolResult = (chunks: RetrievedKnowledgeChunk[]): string =>
   JSON.stringify({

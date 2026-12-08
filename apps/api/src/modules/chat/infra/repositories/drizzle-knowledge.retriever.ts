@@ -9,7 +9,6 @@ import {
   cosineDistance,
   desc,
   eq,
-  gt,
   lt,
   sql,
 } from "@spinova/database/query";
@@ -25,8 +24,6 @@ import type {
 } from "../../domain/chat.types.ts";
 
 const RRF_K = 60;
-const RELAXED_FTS_MIN_RANK = 0.01;
-
 const ftsDocument = sql`(setweight(to_tsvector('portuguese', coalesce(${knowledgeChunks.title}, '')), 'A') || setweight(to_tsvector('portuguese', coalesce(${knowledgeChunks.content}, '')), 'B'))`;
 
 export const applySourceCap = (
@@ -60,17 +57,12 @@ export const fuseHybridChunks = (input: {
   const scores = new Map<string, number>();
   const byId = new Map<string, RetrievedKnowledgeChunk>();
 
-  input.vectorChunks.forEach((chunk, idx) => {
-    scores.set(chunk.id, (scores.get(chunk.id) ?? 0) + 1 / (RRF_K + idx + 1));
-    byId.set(chunk.id, chunk);
-  });
-
-  input.ftsChunks.forEach((chunk, idx) => {
-    scores.set(chunk.id, (scores.get(chunk.id) ?? 0) + 1 / (RRF_K + idx + 1));
-    if (!byId.has(chunk.id)) {
-      byId.set(chunk.id, chunk);
-    }
-  });
+  for (const list of [input.vectorChunks, input.ftsChunks]) {
+    list.forEach((chunk, idx) => {
+      scores.set(chunk.id, (scores.get(chunk.id) ?? 0) + 1 / (RRF_K + idx + 1));
+      if (!byId.has(chunk.id)) byId.set(chunk.id, chunk);
+    });
+  }
 
   const merged = [...scores.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -79,150 +71,99 @@ export const fuseHybridChunks = (input: {
   return applySourceCap(merged, input.limit, input.maxPerSource);
 };
 
-interface FtsRow {
-  id: string;
-  sourceType: KnowledgeSourceType;
-  sourceId: string;
-  title: string;
-  content: string;
-  metadata: RetrievedKnowledgeChunk["metadata"];
-  rank: number;
-}
-
-const mapFtsRow = (row: FtsRow): RetrievedKnowledgeChunk => {
-  const score = Math.max(0, Number(row.rank));
-  return {
-    id: row.id,
-    sourceType: row.sourceType,
-    sourceId: row.sourceId,
-    title: row.title,
-    content: row.content,
-    metadata: row.metadata,
-    similarity: score / (1 + score),
-  };
-};
-
 export class DrizzleKnowledgeRetriever implements KnowledgeRetrieverPort {
   constructor(
     private readonly expectedEmbeddingDimensions = KNOWLEDGE_EMBEDDING_DIMENSIONS,
   ) {}
 
-  private async searchSimilar(
+  private async searchVector(
     embedding: number[],
-    options: {
-      sourceType: KnowledgeSourceType;
-      limit: number;
-      minSimilarity?: number;
-      maxPerSource?: number;
-    },
+    sourceType: KnowledgeSourceType,
+    limit: number,
+    minSimilarity?: number,
   ): Promise<RetrievedKnowledgeChunk[]> {
-    if (options.limit <= 0 || embedding.length === 0) return [];
+    if (embedding.length === 0) return [];
     if (embedding.length !== this.expectedEmbeddingDimensions) {
       console.warn(
-        `[chat] Embedding dimension mismatch in knowledge retrieval: expected ${this.expectedEmbeddingDimensions}, received ${embedding.length}. Falling back to FTS.`,
+        `[chat] Embedding dimension mismatch: expected ${this.expectedEmbeddingDimensions}, received ${embedding.length}.`,
       );
       return [];
     }
 
-    try {
-      const distance = cosineDistance(knowledgeChunks.embedding, embedding);
-      const conditions = [
-        eq(knowledgeChunks.sourceType, options.sourceType),
-        ...(options.minSimilarity !== undefined
-          ? [lt(distance, 1 - options.minSimilarity)]
-          : []),
-      ];
+    const distance = cosineDistance(knowledgeChunks.embedding, embedding);
+    const rows = await db
+      .select({
+        id: knowledgeChunks.id,
+        sourceType: knowledgeChunks.sourceType,
+        sourceId: knowledgeChunks.sourceId,
+        title: knowledgeChunks.title,
+        content: knowledgeChunks.content,
+        metadata: knowledgeChunks.metadata,
+        distance,
+      })
+      .from(knowledgeChunks)
+      .where(
+        and(
+          eq(knowledgeChunks.sourceType, sourceType),
+          ...(minSimilarity !== undefined
+            ? [lt(distance, 1 - minSimilarity)]
+            : []),
+        ),
+      )
+      .orderBy(asc(distance))
+      .limit(limit);
 
-      const rows = await db
-        .select({
-          id: knowledgeChunks.id,
-          sourceType: knowledgeChunks.sourceType,
-          sourceId: knowledgeChunks.sourceId,
-          title: knowledgeChunks.title,
-          content: knowledgeChunks.content,
-          metadata: knowledgeChunks.metadata,
-          distance,
-        })
-        .from(knowledgeChunks)
-        .where(and(...conditions))
-        .orderBy(asc(distance))
-        .limit(options.maxPerSource ? options.limit * 3 : options.limit);
+    return rows.map((row) => ({
+      id: row.id,
+      sourceType: row.sourceType,
+      sourceId: row.sourceId,
+      title: row.title,
+      content: row.content,
+      metadata: row.metadata,
+      similarity: Math.max(0, Math.min(1, 1 - Number(row.distance))),
+    }));
+  }
 
-      const mapped: RetrievedKnowledgeChunk[] = rows.map((row) => ({
+  private async searchFts(
+    query: string,
+    sourceType: KnowledgeSourceType,
+    limit: number,
+  ): Promise<RetrievedKnowledgeChunk[]> {
+    const tsQuery = sql`websearch_to_tsquery('portuguese', ${query})`;
+    const rank = sql<number>`ts_rank_cd(${ftsDocument}, ${tsQuery})`;
+
+    const rows = await db
+      .select({
+        id: knowledgeChunks.id,
+        sourceType: knowledgeChunks.sourceType,
+        sourceId: knowledgeChunks.sourceId,
+        title: knowledgeChunks.title,
+        content: knowledgeChunks.content,
+        metadata: knowledgeChunks.metadata,
+        rank,
+      })
+      .from(knowledgeChunks)
+      .where(
+        and(
+          eq(knowledgeChunks.sourceType, sourceType),
+          sql`${ftsDocument} @@ ${tsQuery}`,
+        ),
+      )
+      .orderBy(desc(rank))
+      .limit(limit);
+
+    return rows.map((row) => {
+      const score = Math.max(0, Number(row.rank));
+      return {
         id: row.id,
         sourceType: row.sourceType,
         sourceId: row.sourceId,
         title: row.title,
         content: row.content,
         metadata: row.metadata,
-        similarity: Math.max(0, Math.min(1, 1 - Number(row.distance))),
-      }));
-
-      return applySourceCap(mapped, options.limit, options.maxPerSource);
-    } catch (error) {
-      throw new RepositoryError("searchSimilar", "knowledge_chunks", error);
-    }
-  }
-
-  private async searchFts(
-    query: string,
-    sourceType: KnowledgeSourceType,
-    poolLimit: number,
-  ): Promise<RetrievedKnowledgeChunk[]> {
-    const strictTsQuery = sql`websearch_to_tsquery('portuguese', ${query})`;
-    const strictRank = sql<number>`ts_rank_cd(${ftsDocument}, ${strictTsQuery})`;
-
-    const strictRows = await db
-      .select({
-        id: knowledgeChunks.id,
-        sourceType: knowledgeChunks.sourceType,
-        sourceId: knowledgeChunks.sourceId,
-        title: knowledgeChunks.title,
-        content: knowledgeChunks.content,
-        metadata: knowledgeChunks.metadata,
-        rank: strictRank,
-      })
-      .from(knowledgeChunks)
-      .where(
-        and(
-          eq(knowledgeChunks.sourceType, sourceType),
-          sql`${ftsDocument} @@ ${strictTsQuery}`,
-        ),
-      )
-      .orderBy(desc(strictRank))
-      .limit(poolLimit);
-
-    if (strictRows.length > 0) {
-      return strictRows.map(mapFtsRow);
-    }
-
-    // Fallback: relax AND terms from plainto_tsquery into OR so verbose LLM queries still hit help docs.
-    const relaxedTsQuery = sql`NULLIF(replace(plainto_tsquery('portuguese', ${query})::text, ' & ', ' | '), '')::tsquery`;
-    const relaxedRank = sql<number>`ts_rank_cd(${ftsDocument}, ${relaxedTsQuery})`;
-
-    const relaxedRows = await db
-      .select({
-        id: knowledgeChunks.id,
-        sourceType: knowledgeChunks.sourceType,
-        sourceId: knowledgeChunks.sourceId,
-        title: knowledgeChunks.title,
-        content: knowledgeChunks.content,
-        metadata: knowledgeChunks.metadata,
-        rank: relaxedRank,
-      })
-      .from(knowledgeChunks)
-      .where(
-        and(
-          eq(knowledgeChunks.sourceType, sourceType),
-          sql`${relaxedTsQuery} IS NOT NULL`,
-          sql`${ftsDocument} @@ ${relaxedTsQuery}`,
-          gt(relaxedRank, RELAXED_FTS_MIN_RANK),
-        ),
-      )
-      .orderBy(desc(relaxedRank))
-      .limit(poolLimit);
-
-    return relaxedRows.map(mapFtsRow);
+        similarity: score / (1 + score),
+      };
+    });
   }
 
   async searchHybrid(
@@ -232,61 +173,47 @@ export class DrizzleKnowledgeRetriever implements KnowledgeRetrieverPort {
 
     const query = input.query.trim();
     const embedding = input.queryEmbedding ?? [];
-    const canRunVector = embedding.length > 0;
-    const canRunFts = query.length > 0;
-    if (!canRunVector && !canRunFts) return [];
+    if (!query && embedding.length === 0) return [];
 
     const poolLimit = Math.max(input.limit * 3, 12);
-
-    const [vectorResult, ftsResult] = await Promise.allSettled([
-      canRunVector
-        ? this.searchSimilar(embedding, {
-            sourceType: input.sourceType,
-            limit: poolLimit,
-            minSimilarity: input.minSimilarity,
-          })
+    const [vectorRes, ftsRes] = await Promise.allSettled([
+      embedding.length > 0
+        ? this.searchVector(
+            embedding,
+            input.sourceType,
+            poolLimit,
+            input.minSimilarity,
+          )
         : Promise.resolve<RetrievedKnowledgeChunk[]>([]),
-      canRunFts
+      query
         ? this.searchFts(query, input.sourceType, poolLimit)
         : Promise.resolve<RetrievedKnowledgeChunk[]>([]),
     ]);
 
-    const vectorFailed = canRunVector && vectorResult.status === "rejected";
-    const ftsFailed = canRunFts && ftsResult.status === "rejected";
+    const vectorFailed = embedding.length > 0 && vectorRes.status === "rejected";
+    const ftsFailed = query.length > 0 && ftsRes.status === "rejected";
 
     if (vectorFailed) {
-      console.warn(
-        "[chat] Vector knowledge search failed; degrading to FTS",
-        vectorResult.reason,
-      );
+      console.warn("[chat] Vector search failed; falling back to FTS", vectorRes.reason);
     }
     if (ftsFailed) {
-      console.warn(
-        "[chat] FTS knowledge search failed; degrading to vector search",
-        ftsResult.reason,
-      );
+      console.warn("[chat] FTS search failed; falling back to vector", ftsRes.reason);
     }
 
     if (
-      (vectorFailed && (!canRunFts || ftsFailed)) ||
-      (ftsFailed && (!canRunVector || vectorFailed))
+      (vectorFailed && (!query || ftsFailed)) ||
+      (ftsFailed && (embedding.length === 0 || vectorFailed))
     ) {
-      const rootCause =
-        vectorResult.status === "rejected"
-          ? vectorResult.reason
-          : ftsResult.status === "rejected"
-            ? ftsResult.reason
-            : undefined;
-      throw new RepositoryError("searchHybrid", "knowledge_chunks", rootCause);
+      throw new RepositoryError(
+        "searchHybrid",
+        "knowledge_chunks",
+        vectorRes.status === "rejected" ? vectorRes.reason : ftsRes.status === "rejected" ? ftsRes.reason : undefined,
+      );
     }
 
-    const vectorChunks =
-      vectorResult.status === "fulfilled" ? vectorResult.value : [];
-    const ftsChunks = ftsResult.status === "fulfilled" ? ftsResult.value : [];
-
     return fuseHybridChunks({
-      vectorChunks,
-      ftsChunks,
+      vectorChunks: vectorRes.status === "fulfilled" ? vectorRes.value : [],
+      ftsChunks: ftsRes.status === "fulfilled" ? ftsRes.value : [],
       limit: input.limit,
       maxPerSource: input.maxPerSource,
     });

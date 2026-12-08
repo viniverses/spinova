@@ -23,10 +23,7 @@ import type {
   KnowledgeRetrieverPort,
   LlmChatPort,
 } from "../chat.ports.ts";
-import {
-  ChatToolExecutor,
-  type ToolExecutionOutcome,
-} from "../chat-tool-executor.ts";
+import { ChatToolExecutor } from "../chat-tool-executor.ts";
 
 export interface StreamChatMessage {
   execute(
@@ -50,35 +47,6 @@ const MAX_TOOL_ROUNDS = 3;
 const MAX_TOOL_CALLS_PER_ROUND = 4;
 const MAX_RECOMMENDED_PRODUCTS = 6;
 const MAX_THREAD_TITLE_CHARS = 80;
-
-const stableStringify = (value: unknown): string => {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(stableStringify).join(",")}]`;
-  }
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, entryVal]) => entryVal !== undefined)
-    .sort(([a], [b]) => a.localeCompare(b));
-  return `{${entries
-    .map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`)
-    .join(",")}}`;
-};
-
-const getToolCallCacheKey = (call: ChatToolCall): string | null => {
-  if (call.parseError) return null;
-  return `${call.function.name}:${stableStringify(call.function.arguments ?? {})}`;
-};
-
-const toPersistedToolCalls = (calls: ChatToolCall[]): ChatToolCall[] =>
-  calls.map((call) => ({
-    ...(call.id ? { id: call.id } : {}),
-    function: {
-      name: call.function.name,
-      arguments: call.function.arguments,
-    },
-  }));
 
 const buildThreadTitle = (message: string): string => {
   const singleLine = message.replace(/\s+/g, " ").trim();
@@ -124,7 +92,10 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
 
     let activeThreadId: string | undefined;
     let storedMessages: StoredChatMessage[] = [];
-    let replaceRange: { fromSequence: number; expectedLastSequence: number } | null = null;
+    let replaceRange: {
+      fromSequence: number;
+      expectedLastSequence: number;
+    } | null = null;
 
     if (this.deps.threadStore && input.threadId) {
       const existing = await this.deps.threadStore.findThreadById(
@@ -171,7 +142,6 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
     let finalReply = "";
     let metadataFlushed = true;
     let stepCounter = 0;
-    const toolOutcomeCache = new Map<string, Promise<ToolExecutionOutcome>>();
 
     const flushMetadata = function* (): Generator<ChatStreamEvent, void, unknown> {
       if (metadataFlushed) return;
@@ -184,7 +154,11 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
             type: "search",
             query: trimmedMessage,
             results: [
-              ...sources.map((s) => ({ id: s.id, title: s.title, domain: s.domain })),
+              ...sources.map((s) => ({
+                id: s.id,
+                title: s.title,
+                domain: s.domain,
+              })),
               ...products.slice(0, 3).map((p) => ({
                 id: `prod-${p.id}`,
                 title: `${p.title} — ${p.artist.name}`,
@@ -198,6 +172,8 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       if (products.length > 0) yield { type: "products", products: [...products] };
     };
 
+    const tools = this.deps.toolRegistry.definitions;
+
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
       if (signal?.aborted) return;
 
@@ -205,7 +181,6 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       const pendingCalls: ChatToolCall[] = [];
       let roundText = "";
 
-      const tools = this.deps.toolRegistry.definitions;
       const turnOptions = allowTools
         ? round === 0
           ? { tools, temperature: 0 }
@@ -222,7 +197,10 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
         if (chunk.type === "tool_calls") {
           if (allowTools) {
             pendingCalls.push(
-              ...chunk.toolCalls.slice(0, MAX_TOOL_CALLS_PER_ROUND - pendingCalls.length),
+              ...chunk.toolCalls.slice(
+                0,
+                MAX_TOOL_CALLS_PER_ROUND - pendingCalls.length,
+              ),
             );
           }
           continue;
@@ -251,28 +229,23 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       for (const step of steps) {
         yield {
           type: "activity",
-          activity: { id: step.id, type: "step", label: step.labels.active, status: "active" },
+          activity: {
+            id: step.id,
+            type: "step",
+            label: step.labels.active,
+            status: "active",
+          },
         };
       }
 
       const outcomes = await Promise.all(
-        steps.map(({ call }) => {
-          const cacheKey = getToolCallCacheKey(call);
-          if (cacheKey) {
-            const cached = toolOutcomeCache.get(cacheKey);
-            if (cached) return cached;
-          }
-
-          const execution = this.toolExecutor.execute(
+        steps.map(({ call }) =>
+          this.toolExecutor.execute(
             call,
             { userId: input.userId, userMessage: trimmedMessage },
             signal,
-          );
-          if (cacheKey) {
-            toolOutcomeCache.set(cacheKey, execution);
-          }
-          return execution;
-        }),
+          ),
+        ),
       );
       if (signal?.aborted) return;
 
@@ -282,11 +255,21 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
 
         yield {
           type: "activity",
-          activity: { id: step.id, type: "step", label: step.labels.complete, status: "complete" },
+          activity: {
+            id: step.id,
+            type: "step",
+            label: step.labels.complete,
+            status: "complete",
+          },
         };
 
         for (const p of outcome.products) {
-          if (products.length >= MAX_RECOMMENDED_PRODUCTS || seenProductIds.has(p.id)) continue;
+          if (
+            products.length >= MAX_RECOMMENDED_PRODUCTS ||
+            seenProductIds.has(p.id)
+          ) {
+            continue;
+          }
           seenProductIds.add(p.id);
           products.push(p);
           metadataFlushed = false;
@@ -300,9 +283,20 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
         }
       }
 
-      const persistedCalls = toPersistedToolCalls(pendingCalls);
-      messages.push({ role: "assistant", content: roundText, tool_calls: persistedCalls });
-      turnRecords.push({ role: "assistant", content: roundText, toolCalls: persistedCalls });
+      const cleanCalls: ChatToolCall[] = pendingCalls.map((call) => ({
+        ...(call.id ? { id: call.id } : {}),
+        function: call.function,
+      }));
+      messages.push({
+        role: "assistant",
+        content: roundText,
+        tool_calls: cleanCalls,
+      });
+      turnRecords.push({
+        role: "assistant",
+        content: roundText,
+        toolCalls: cleanCalls,
+      });
 
       for (let i = 0; i < pendingCalls.length; i += 1) {
         const call = pendingCalls[i]!;

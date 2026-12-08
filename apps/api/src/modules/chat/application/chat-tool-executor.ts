@@ -53,7 +53,7 @@ const emptyOutcome = (payload: Record<string, unknown>): ToolExecutionOutcome =>
   sources: [],
 });
 
-const validationFailureOutcome = (
+const validationError = (
   toolName: string,
   issues: string[],
 ): ToolExecutionOutcome => ({
@@ -93,10 +93,7 @@ export class ChatToolExecutor {
     if (signal?.aborted) return emptyOutcome({ aborted: true });
 
     const { name: toolName, arguments: args } = call.function;
-
-    if (call.parseError) {
-      return validationFailureOutcome(toolName, [call.parseError]);
-    }
+    if (call.parseError) return validationError(toolName, [call.parseError]);
 
     try {
       switch (toolName) {
@@ -128,15 +125,13 @@ export class ChatToolExecutor {
     try {
       const vectors = await this.deps.embedding.embed([text], signal);
       const vector = vectors[0] ?? [];
-      if (vector.length === 0 || !vector.every(Number.isFinite)) {
-        return [];
-      }
+      if (vector.length === 0 || !vector.every(Number.isFinite)) return [];
       if (
         this.deps.expectedEmbeddingDimensions !== undefined &&
         vector.length !== this.deps.expectedEmbeddingDimensions
       ) {
         console.warn(
-          `[chat] Embedding dimension mismatch: expected ${this.deps.expectedEmbeddingDimensions}, received ${vector.length}. Skipping vector search.`,
+          `[chat] Embedding dimension mismatch: expected ${this.deps.expectedEmbeddingDimensions}, received ${vector.length}.`,
         );
         return [];
       }
@@ -160,36 +155,17 @@ export class ChatToolExecutor {
   ): Promise<ToolExecutionOutcome> {
     const parsed = this.deps.toolRegistry.parseQueryCatalogArgs(rawArgs);
     if (!parsed.ok) {
-      return validationFailureOutcome(
-        CHAT_TOOL_NAMES.QUERY_CATALOG,
-        parsed.issues,
-      );
+      return validationError(CHAT_TOOL_NAMES.QUERY_CATALOG, parsed.issues);
     }
 
     const { query, filter, limit } = parsed.data;
     let products: ChatRecommendedProduct[];
-    let totalMatching: number | undefined;
-    let hasMore: boolean | undefined;
-    let includedPriceTies: boolean | undefined;
     let usedVectorFallback = false;
 
     if (!query) {
-      const result = await this.deps.catalog.findByFilters({ filter, limit });
-      products = result.products;
-      totalMatching = result.totalMatching;
-      hasMore = result.hasMore;
-      includedPriceTies = result.includedPriceTies;
+      products = await this.deps.catalog.findByFilters({ filter, limit });
     } else {
-      const lexical = await this.deps.catalog.findByTextMatch(
-        query,
-        limit,
-        filter,
-      );
-      products = lexical.products;
-      totalMatching = lexical.totalMatching;
-      hasMore = lexical.hasMore;
-      includedPriceTies = lexical.includedPriceTies;
-
+      products = await this.deps.catalog.findByTextMatch(query, limit, filter);
       if (products.length === 0 && !signal?.aborted) {
         const vector = await this.safeEmbed(query, signal);
         if (!signal?.aborted && vector.length > 0) {
@@ -200,22 +176,12 @@ export class ChatToolExecutor {
             minVectorSimilarity: PRODUCT_MIN_SIMILARITY,
             limit,
           });
-          totalMatching = undefined;
-          hasMore = undefined;
-          includedPriceTies = undefined;
         }
       }
     }
 
     return {
-      content: formatCatalogToolResult({
-        products,
-        query,
-        totalMatching,
-        hasMore,
-        includedPriceTies,
-        usedVectorFallback,
-      }),
+      content: formatCatalogToolResult({ products, query, usedVectorFallback }),
       products: products.slice(0, MAX_UI_PRODUCTS_PER_TOOL),
       sources: [],
     };
@@ -228,7 +194,7 @@ export class ChatToolExecutor {
   ): Promise<ToolExecutionOutcome> {
     const parsed = this.deps.toolRegistry.parseRecommendationsArgs(rawArgs);
     if (!parsed.ok) {
-      return validationFailureOutcome(
+      return validationError(
         CHAT_TOOL_NAMES.GET_PERSONALIZED_RECOMMENDATIONS,
         parsed.issues,
       );
@@ -238,7 +204,6 @@ export class ChatToolExecutor {
     const userContext = await this.deps.userContext
       .getUserContext(context.userId)
       .catch(() => null);
-
     if (signal?.aborted) return emptyOutcome({ aborted: true });
 
     const excluded = new Set([
@@ -248,66 +213,13 @@ export class ChatToolExecutor {
     ]);
 
     const collected: ChatRecommendedProduct[] = [];
-    const appendUnique = (items: ChatRecommendedProduct[]) => {
+    const addUnique = (items: ChatRecommendedProduct[]) => {
       for (const item of items) {
         if (collected.length >= limit || excluded.has(item.id)) continue;
         excluded.add(item.id);
         collected.push(item);
       }
     };
-
-    if (genreOrMood) {
-      const lexical = await this.deps.catalog
-        .findByTextMatch(
-          genreOrMood,
-          limit,
-          { inStockOnly: true },
-          [...excluded],
-        )
-        .catch(() => ({ products: [], totalMatching: 0, hasMore: false }));
-      appendUnique(lexical.products);
-
-      if (collected.length < limit && !signal?.aborted) {
-        const vector = await this.safeEmbed(genreOrMood, signal);
-        if (!signal?.aborted && vector.length > 0) {
-          const vectorProducts = await this.deps.catalog
-            .searchByVector({
-              queryEmbedding: vector,
-              filter: { inStockOnly: true },
-              excludeProductIds: [...excluded],
-              minVectorSimilarity: PRODUCT_MIN_SIMILARITY,
-              limit: limit - collected.length,
-            })
-            .catch(() => []);
-          appendUnique(vectorProducts);
-        }
-      }
-
-      const matchedGenreOrMood = collected.length > 0;
-      let usedCatalogFallback = false;
-
-      if (!matchedGenreOrMood && !signal?.aborted) {
-        const fallback = await this.deps.catalog.findRecommendations({
-          excludeProductIds: [...excluded],
-          preferredGenres: userContext?.preferredGenres ?? [],
-          limit,
-        });
-        appendUnique(fallback);
-        usedCatalogFallback = collected.length > 0;
-      }
-
-      return {
-        content: formatRecommendationsToolResult({
-          products: collected,
-          userContext,
-          requestedGenreOrMood: genreOrMood,
-          matchedGenreOrMood,
-          usedCatalogFallback,
-        }),
-        products: collected.slice(0, MAX_UI_PRODUCTS_PER_TOOL),
-        sources: [],
-      };
-    }
 
     const tasteSignals = userContext
       ? [
@@ -317,37 +229,58 @@ export class ChatToolExecutor {
         ]
       : [];
 
-    if (tasteSignals.length > 0) {
-      const embedText = `${context.userMessage}\nPerfil musical: ${[...new Set(tasteSignals)].join(", ")}`;
-      const vector = await this.safeEmbed(embedText, signal);
+    if (genreOrMood) {
+      addUnique(
+        await this.deps.catalog
+          .findByTextMatch(genreOrMood, limit, { inStockOnly: true }, [...excluded])
+          .catch(() => []),
+      );
+    }
 
+    const embedQuery =
+      genreOrMood ??
+      (tasteSignals.length > 0
+        ? `${context.userMessage}\nPerfil musical: ${[...new Set(tasteSignals)].join(", ")}`
+        : null);
+
+    if (embedQuery && collected.length < limit && !signal?.aborted) {
+      const vector = await this.safeEmbed(embedQuery, signal);
       if (!signal?.aborted && vector.length > 0) {
-        const vectorProducts = await this.deps.catalog
-          .searchByVector({
-            queryEmbedding: vector,
-            filter: { inStockOnly: true },
-            excludeProductIds: [...excluded],
-            minVectorSimilarity: PRODUCT_MIN_SIMILARITY,
-            limit,
-          })
-          .catch(() => []);
-        appendUnique(vectorProducts);
+        addUnique(
+          await this.deps.catalog
+            .searchByVector({
+              queryEmbedding: vector,
+              filter: { inStockOnly: true },
+              excludeProductIds: [...excluded],
+              minVectorSimilarity: PRODUCT_MIN_SIMILARITY,
+              limit: limit - collected.length,
+            })
+            .catch(() => []),
+        );
       }
     }
 
-    if (collected.length < limit && !signal?.aborted) {
-      const extra = await this.deps.catalog.findRecommendations({
-        excludeProductIds: [...excluded],
-        preferredGenres: userContext?.preferredGenres ?? [],
-        limit: limit - collected.length,
-      });
-      appendUnique(extra);
+    const matchedGenreOrMood = genreOrMood ? collected.length > 0 : undefined;
+    const needsFallback = genreOrMood
+      ? collected.length === 0
+      : collected.length < limit;
+
+    if (needsFallback && !signal?.aborted) {
+      addUnique(
+        await this.deps.catalog.findRecommendations({
+          excludeProductIds: [...excluded],
+          preferredGenres: userContext?.preferredGenres ?? [],
+          limit: limit - collected.length,
+        }),
+      );
     }
 
     return {
       content: formatRecommendationsToolResult({
         products: collected,
         userContext,
+        requestedGenreOrMood: genreOrMood,
+        matchedGenreOrMood,
       }),
       products: collected.slice(0, MAX_UI_PRODUCTS_PER_TOOL),
       sources: [],
@@ -364,10 +297,7 @@ export class ChatToolExecutor {
       context.userMessage,
     );
     if (!parsed.ok) {
-      return validationFailureOutcome(
-        CHAT_TOOL_NAMES.SEARCH_STORE_HELP,
-        parsed.issues,
-      );
+      return validationError(CHAT_TOOL_NAMES.SEARCH_STORE_HELP, parsed.issues);
     }
 
     const { query } = parsed.data;

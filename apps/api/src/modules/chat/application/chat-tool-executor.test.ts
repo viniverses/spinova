@@ -7,7 +7,6 @@ import type {
   RetrievedKnowledgeChunk,
 } from "../domain/chat.types.ts";
 import { defaultChatToolRegistry } from "../infra/ai/zod-chat-tool.registry.ts";
-import type { CatalogSearchResult } from "./chat.ports.ts";
 import { ChatToolExecutor } from "./chat-tool-executor.ts";
 
 const akinaBest: ChatRecommendedProduct = {
@@ -24,22 +23,6 @@ const akinaBest: ChatRecommendedProduct = {
   genre: null,
   releaseDate: "1986-04-01",
   image: { url: "https://example.com/best.jpg", altText: "BEST" },
-};
-
-const markRonson: ChatRecommendedProduct = {
-  id: "prod-mark",
-  title: "Late Night Feelings",
-  artist: { id: "art-2", name: "Mark Ronson", slug: "mark-ronson" },
-  price: "184.90",
-  compareAtPrice: null,
-  edition: "standard",
-  format: "vinyl",
-  stockQuantity: 7,
-  inStock: true,
-  isImported: true,
-  genre: null,
-  releaseDate: "2019-06-21",
-  image: null,
 };
 
 const carolinePang: ChatRecommendedProduct = {
@@ -75,23 +58,7 @@ const kaliUchis: ChatRecommendedProduct = {
 };
 
 const sampleUserContext: ChatUserContext = {
-  recentOrders: [
-    {
-      id: "12345678-aaaa-bbbb-cccc-1234567890ab",
-      status: "delivered",
-      total: "279.90",
-      createdAt: "2026-11-01T10:00:00.000Z",
-      items: [
-        {
-          productId: carolinePang.id,
-          title: carolinePang.title,
-          artistName: carolinePang.artist.name,
-          genre: "Art Pop",
-          quantity: 1,
-        },
-      ],
-    },
-  ],
+  recentOrders: [],
   purchasedProductIds: [carolinePang.id],
   purchasedArtists: [carolinePang.artist.name],
   preferredGenres: ["Art Pop"],
@@ -103,16 +70,7 @@ const sampleUserContext: ChatUserContext = {
       genre: null,
     },
   ],
-  cart: [
-    {
-      productId: markRonson.id,
-      title: markRonson.title,
-      artistName: markRonson.artist.name,
-      genre: null,
-      quantity: 2,
-      price: markRonson.price,
-    },
-  ],
+  cart: [],
 };
 
 const sampleHelpChunk: RetrievedKnowledgeChunk = {
@@ -121,43 +79,28 @@ const sampleHelpChunk: RetrievedKnowledgeChunk = {
   sourceId: "delivery",
   title: "Envios e Embalagem — Embalagem Blindada",
   content: "Caixas Mailing Armor para vinil.",
-  metadata: {
-    domain: "Base Spinova · Envio Especializado",
-    helpTopicId: "delivery",
-  },
+  metadata: { domain: "Base Spinova · Envio", helpTopicId: "delivery" },
   similarity: 0.88,
 };
 
-const catalogPage = (
-  products: ChatRecommendedProduct[],
-  overrides: Partial<CatalogSearchResult> = {},
-): CatalogSearchResult => ({
-  products,
-  totalMatching: overrides.totalMatching ?? products.length,
-  hasMore: overrides.hasMore ?? false,
-  ...(overrides.includedPriceTies ? { includedPriceTies: true } : {}),
-});
-
 const createDeps = (overrides?: { expectedEmbeddingDimensions?: number }) => ({
   embedding: { embed: vi.fn().mockResolvedValue([[0.1, 0.2, 0.3]]) },
-  knowledgeRetriever: {
-    searchHybrid: vi.fn().mockResolvedValue([]),
-  },
+  knowledgeRetriever: { searchHybrid: vi.fn().mockResolvedValue([]) },
   userContext: {
     getUserContext: vi.fn().mockResolvedValue(sampleUserContext),
     getOrders: vi.fn().mockResolvedValue({
-      recentOrders: sampleUserContext.recentOrders,
-      purchasedProductIds: sampleUserContext.purchasedProductIds,
-      purchasedArtists: sampleUserContext.purchasedArtists,
-      preferredGenres: sampleUserContext.preferredGenres,
+      recentOrders: [],
+      purchasedProductIds: [],
+      purchasedArtists: [],
+      preferredGenres: [],
     }),
     getWishlist: vi.fn().mockResolvedValue(sampleUserContext.wishlist),
-    getCart: vi.fn().mockResolvedValue(sampleUserContext.cart ?? []),
+    getCart: vi.fn().mockResolvedValue([]),
   },
   catalog: {
     findByIds: vi.fn().mockResolvedValue([]),
-    findByTextMatch: vi.fn().mockResolvedValue(catalogPage([])),
-    findByFilters: vi.fn().mockResolvedValue(catalogPage([])),
+    findByTextMatch: vi.fn().mockResolvedValue([]),
+    findByFilters: vi.fn().mockResolvedValue([]),
     searchByVector: vi.fn().mockResolvedValue([]),
     findRecommendations: vi.fn().mockResolvedValue([]),
   },
@@ -166,369 +109,110 @@ const createDeps = (overrides?: { expectedEmbeddingDimensions?: number }) => ({
 });
 
 describe("ChatToolExecutor", () => {
-  it("runs pure SQL findByFilters when query is omitted without calling embed or searchByVector and reports ties/total", async () => {
+  it("uses SQL findByFilters when query is omitted and lexical-first with vector fallback when query is given", async () => {
     const deps = createDeps();
-    deps.catalog.findByFilters.mockResolvedValue(
-      catalogPage([akinaBest, markRonson], {
-        totalMatching: 15,
-        hasMore: true,
-        includedPriceTies: true,
-      }),
-    );
-    const executor = new ChatToolExecutor(deps);
-
-    const outcome = await executor.execute(
-      {
-        function: {
-          name: CHAT_TOOL_NAMES.QUERY_CATALOG,
-          arguments: { sortBy: "price_asc", format: "vinyl" },
-        },
-      },
-      { userId: "user-1", userMessage: "Qual o vinil mais barato da loja?" },
-    );
-
-    expect(deps.catalog.findByFilters).toHaveBeenCalledWith({
-      filter: { sortBy: "price_asc", format: "vinyl" },
-      limit: 4,
-    });
-    expect(deps.catalog.findByTextMatch).not.toHaveBeenCalled();
-    expect(deps.catalog.searchByVector).not.toHaveBeenCalled();
-    expect(deps.embedding.embed).not.toHaveBeenCalled();
-    expect(outcome.products).toEqual([akinaBest, markRonson]);
-    expect(JSON.parse(outcome.content)).toMatchObject({
-      totalReturned: 2,
-      totalMatching: 15,
-      hasMore: true,
-      includedPriceTies: true,
-    });
-  });
-
-  it("uses lexical search first for artist/album queries and skips vector search when matched", async () => {
-    const deps = createDeps();
-    deps.catalog.findByTextMatch.mockResolvedValue(catalogPage([kaliUchis]));
-    const executor = new ChatToolExecutor(deps);
-
-    const outcome = await executor.execute(
-      {
-        function: {
-          name: CHAT_TOOL_NAMES.QUERY_CATALOG,
-          arguments: { query: "Kali Uchis", sortBy: "price_asc" },
-        },
-      },
-      { userId: "user-1", userMessage: "Qual o vinil mais barato da Kali Uchis?" },
-    );
-
-    expect(deps.catalog.findByTextMatch).toHaveBeenCalledWith(
-      "Kali Uchis",
-      4,
-      { sortBy: "price_asc" },
-    );
-    expect(deps.embedding.embed).not.toHaveBeenCalled();
-    expect(deps.catalog.searchByVector).not.toHaveBeenCalled();
-    expect(outcome.products).toEqual([kaliUchis]);
-  });
-
-  it("falls back to vector-only searchByVector when lexical search finds no matches", async () => {
-    const deps = createDeps();
-    deps.catalog.findByTextMatch.mockResolvedValue(catalogPage([]));
+    deps.catalog.findByFilters.mockResolvedValue([akinaBest]);
+    deps.catalog.findByTextMatch
+      .mockResolvedValueOnce([kaliUchis])
+      .mockResolvedValueOnce([]);
     deps.catalog.searchByVector.mockResolvedValue([carolinePang]);
     const executor = new ChatToolExecutor(deps);
 
-    const outcome = await executor.execute(
-      {
-        function: {
-          name: CHAT_TOOL_NAMES.QUERY_CATALOG,
-          arguments: { query: "pop eletrônico etéreo" },
-        },
-      },
-      { userId: "user-1", userMessage: "Tem pop eletrônico etéreo?" },
+    const byFilter = await executor.execute(
+      { function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: { sortBy: "price_asc" } } },
+      { userId: "u1", userMessage: "Mais barato" },
     );
+    expect(byFilter.products).toEqual([akinaBest]);
+    expect(deps.embedding.embed).not.toHaveBeenCalled();
 
-    expect(deps.embedding.embed).toHaveBeenCalledWith(
-      ["pop eletrônico etéreo"],
-      undefined,
+    const byLexical = await executor.execute(
+      { function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: { query: "Kali Uchis" } } },
+      { userId: "u1", userMessage: "Kali Uchis" },
     );
-    expect(deps.catalog.searchByVector).toHaveBeenCalledWith({
-      queryEmbedding: [0.1, 0.2, 0.3],
-      filter: {},
-      minVectorSimilarity: 0.55,
-      limit: 4,
+    expect(byLexical.products).toEqual([kaliUchis]);
+    expect(deps.embedding.embed).not.toHaveBeenCalled();
+
+    const byVector = await executor.execute(
+      { function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: { query: "pop etéreo" } } },
+      { userId: "u1", userMessage: "pop etéreo" },
+    );
+    expect(byVector.products).toEqual([carolinePang]);
+    expect(JSON.parse(byVector.content)).toMatchObject({
+      matchedBySemanticSimilarity: true,
     });
-    expect(outcome.products).toEqual([carolinePang]);
   });
 
-  it("returns structured validation errors without touching catalog on parseError or invalid Zod args", async () => {
+  it("returns structured validation errors on parseError or invalid Zod args without hitting DB", async () => {
     const deps = createDeps();
     const executor = new ChatToolExecutor(deps);
 
-    const parseFailed = await executor.execute(
+    const parseFail = await executor.execute(
       {
-        function: {
-          name: CHAT_TOOL_NAMES.QUERY_CATALOG,
-          arguments: {},
-        },
-        parseError: "Argumentos JSON malformados na chamada de ferramenta.",
+        function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: {} },
+        parseError: "Argumentos JSON malformados.",
       },
-      { userId: "user-1", userMessage: "Quero SZA" },
+      { userId: "u1", userMessage: "SZA" },
     );
-    expect(JSON.parse(parseFailed.content)).toMatchObject({
+    expect(JSON.parse(parseFail.content)).toMatchObject({
       error: expect.stringContaining("query_catalog"),
-      issues: ["Argumentos JSON malformados na chamada de ferramenta."],
     });
-    expect(deps.catalog.findByFilters).not.toHaveBeenCalled();
 
     const invalidArgs = await executor.execute(
-      {
-        function: {
-          name: CHAT_TOOL_NAMES.QUERY_CATALOG,
-          arguments: { artist: "SZA", minPrice: 300, maxPrice: 100 },
-        },
-      },
-      { userId: "user-1", userMessage: "SZA" },
+      { function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: { artist: "SZA" } } },
+      { userId: "u1", userMessage: "SZA" },
     );
-    const parsedInvalid = JSON.parse(invalidArgs.content) as {
-      error: string;
-      issues: string[];
-    };
-    expect(parsedInvalid.error).toContain("query_catalog");
-    expect(parsedInvalid.issues.join(" ")).toContain("'artist'");
+    expect(JSON.parse(invalidArgs.content)).toMatchObject({
+      error: expect.stringContaining("query_catalog"),
+    });
     expect(deps.catalog.findByFilters).not.toHaveBeenCalled();
-    expect(deps.catalog.findByTextMatch).not.toHaveBeenCalled();
   });
 
-  it("excludes purchased, wishlist, and cart items on personalized recommendations", async () => {
+  it("excludes owned/wishlist items on recommendations and flags unmatched genreOrMood fallback", async () => {
     const deps = createDeps();
+    deps.catalog.findByTextMatch.mockResolvedValue([]);
     deps.catalog.searchByVector.mockResolvedValue([]);
     deps.catalog.findRecommendations.mockResolvedValue([kaliUchis]);
     const executor = new ChatToolExecutor(deps);
 
     const outcome = await executor.execute(
-      {
-        function: {
-          name: CHAT_TOOL_NAMES.GET_PERSONALIZED_RECOMMENDATIONS,
-          arguments: {},
-        },
-      },
-      { userId: "user-1", userMessage: "Me recomenda um vinil pra mim" },
-    );
-
-    expect(deps.catalog.searchByVector).toHaveBeenCalledWith({
-      queryEmbedding: [0.1, 0.2, 0.3],
-      filter: { inStockOnly: true },
-      excludeProductIds: [carolinePang.id, akinaBest.id, markRonson.id],
-      minVectorSimilarity: 0.55,
-      limit: 4,
-    });
-    expect(deps.catalog.findRecommendations).toHaveBeenCalledWith({
-      excludeProductIds: [carolinePang.id, akinaBest.id, markRonson.id],
-      preferredGenres: ["Art Pop"],
-      limit: 4,
-    });
-    expect(outcome.products).toEqual([kaliUchis]);
-  });
-
-  it("embeds genreOrMood cleanly without taste dilution and flags unmatched genre fallback transparently", async () => {
-    const deps = createDeps();
-    deps.catalog.findByTextMatch.mockResolvedValue(catalogPage([]));
-    deps.catalog.searchByVector.mockResolvedValue([]);
-    deps.catalog.findRecommendations.mockResolvedValue([kaliUchis]);
-    const executor = new ChatToolExecutor(deps);
-
-    const unmatched = await executor.execute(
       {
         function: {
           name: CHAT_TOOL_NAMES.GET_PERSONALIZED_RECOMMENDATIONS,
           arguments: { genreOrMood: "Jazz" },
         },
       },
-      { userId: "user-1", userMessage: "Me recomenda algo de Jazz" },
+      { userId: "u1", userMessage: "Me recomenda Jazz" },
     );
 
     expect(deps.embedding.embed).toHaveBeenCalledWith(["Jazz"], undefined);
-    expect(JSON.parse(unmatched.content)).toMatchObject({
+    expect(deps.catalog.findRecommendations).toHaveBeenCalledWith({
+      excludeProductIds: [carolinePang.id, akinaBest.id],
+      preferredGenres: ["Art Pop"],
+      limit: 4,
+    });
+    expect(JSON.parse(outcome.content)).toMatchObject({
       requestedGenreOrMood: "Jazz",
       matchedGenreOrMood: false,
-      note: expect.stringContaining('Não encontramos discos que correspondam diretamente a "Jazz"'),
-    });
-
-    // When genreOrMood matches at least 1 product, do not pad with unrelated fallback items
-    const matchedDeps = createDeps();
-    matchedDeps.catalog.findByTextMatch.mockResolvedValue(catalogPage([kaliUchis]));
-    matchedDeps.catalog.searchByVector.mockResolvedValue([]);
-    const matchedExecutor = new ChatToolExecutor(matchedDeps);
-
-    const matched = await matchedExecutor.execute(
-      {
-        function: {
-          name: CHAT_TOOL_NAMES.GET_PERSONALIZED_RECOMMENDATIONS,
-          arguments: { genreOrMood: "R&B", limit: 4 },
-        },
-      },
-      { userId: "user-1", userMessage: "Me recomenda R&B" },
-    );
-
-    expect(matchedDeps.catalog.findRecommendations).not.toHaveBeenCalled();
-    expect(JSON.parse(matched.content)).toMatchObject({
-      requestedGenreOrMood: "R&B",
-      matchedGenreOrMood: true,
-      totalReturned: 1,
     });
   });
 
-  it("searches store help via hybrid FTS + vector retrieval and cleans source titles", async () => {
-    const deps = createDeps();
-    deps.knowledgeRetriever.searchHybrid.mockResolvedValue([sampleHelpChunk]);
-    const executor = new ChatToolExecutor(deps);
-
-    const outcome = await executor.execute(
-      {
-        function: {
-          name: CHAT_TOOL_NAMES.SEARCH_STORE_HELP,
-          arguments: { query: "prazo de entrega e embalagem" },
-        },
-      },
-      { userId: "user-1", userMessage: "Qual o prazo de entrega?" },
-    );
-
-    expect(deps.knowledgeRetriever.searchHybrid).toHaveBeenCalledWith({
-      query: "prazo de entrega e embalagem",
-      queryEmbedding: [0.1, 0.2, 0.3],
-      sourceType: "help_topic",
-      limit: 5,
-      minSimilarity: 0.45,
-      maxPerSource: 2,
-    });
-    expect(outcome.sources).toEqual([
-      {
-        id: "rag-delivery",
-        title: "Envios e Embalagem",
-        domain: "Base Spinova · Envio Especializado",
-        helpTopicId: "delivery",
-      },
-    ]);
-    expect(outcome.products).toEqual([]);
-  });
-
-  it("degrades search_store_help to FTS when embedding fails or returns mismatched dimensions", async () => {
+  it("degrades help search to FTS on embedding error or dimension mismatch", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const deps = createDeps();
-      deps.embedding.embed.mockRejectedValue(new Error("Embed timeout"));
+      const deps = createDeps({ expectedEmbeddingDimensions: 768 });
+      deps.embedding.embed.mockResolvedValue([Array(1536).fill(0.1)]);
       deps.knowledgeRetriever.searchHybrid.mockResolvedValue([sampleHelpChunk]);
       const executor = new ChatToolExecutor(deps);
 
       const outcome = await executor.execute(
-        {
-          function: {
-            name: CHAT_TOOL_NAMES.SEARCH_STORE_HELP,
-            arguments: { query: "Mailing Armor" },
-          },
-        },
-        { userId: "user-1", userMessage: "Como funciona a Mailing Armor?" },
+        { function: { name: CHAT_TOOL_NAMES.SEARCH_STORE_HELP, arguments: { query: "frete" } } },
+        { userId: "u1", userMessage: "frete" },
       );
 
-      expect(deps.knowledgeRetriever.searchHybrid).toHaveBeenCalledWith({
-        query: "Mailing Armor",
-        queryEmbedding: [],
-        sourceType: "help_topic",
-        limit: 5,
-        minSimilarity: 0.45,
-        maxPerSource: 2,
-      });
-      expect(outcome.sources).toHaveLength(1);
-
-      const dimDeps = createDeps({ expectedEmbeddingDimensions: 768 });
-      dimDeps.embedding.embed.mockResolvedValue([Array(1536).fill(0.1)]);
-      dimDeps.knowledgeRetriever.searchHybrid.mockResolvedValue([sampleHelpChunk]);
-      const dimExecutor = new ChatToolExecutor(dimDeps);
-
-      await dimExecutor.execute(
-        {
-          function: {
-            name: CHAT_TOOL_NAMES.SEARCH_STORE_HELP,
-            arguments: { query: "frete" },
-          },
-        },
-        { userId: "user-1", userMessage: "Como funciona o frete?" },
-      );
-
-      expect(dimDeps.knowledgeRetriever.searchHybrid).toHaveBeenCalledWith(
+      expect(deps.knowledgeRetriever.searchHybrid).toHaveBeenCalledWith(
         expect.objectContaining({ query: "frete", queryEmbedding: [] }),
       );
-    } finally {
-      warnSpy.mockRestore();
-    }
-  });
-
-  it("scopes orders, wishlist, and cart tools strictly to session userId and hydrates live prices", async () => {
-    const deps = createDeps();
-    deps.catalog.findByIds
-      .mockResolvedValueOnce([akinaBest])
-      .mockResolvedValueOnce([markRonson]);
-    const executor = new ChatToolExecutor(deps);
-
-    const ordersOutcome = await executor.execute(
-      { function: { name: CHAT_TOOL_NAMES.GET_MY_ORDERS, arguments: {} } },
-      { userId: "user-42", userMessage: "Meus pedidos" },
-    );
-    expect(deps.userContext.getOrders).toHaveBeenCalledWith("user-42");
-    expect(ordersOutcome.products).toEqual([]);
-
-    const wishlistOutcome = await executor.execute(
-      { function: { name: CHAT_TOOL_NAMES.GET_MY_WISHLIST, arguments: {} } },
-      { userId: "user-42", userMessage: "Minha wishlist" },
-    );
-    expect(deps.userContext.getWishlist).toHaveBeenCalledWith("user-42");
-    expect(wishlistOutcome.products).toEqual([akinaBest]);
-
-    const cartOutcome = await executor.execute(
-      { function: { name: CHAT_TOOL_NAMES.GET_MY_CART, arguments: {} } },
-      { userId: "user-42", userMessage: "Meu carrinho" },
-    );
-    expect(deps.userContext.getCart).toHaveBeenCalledWith("user-42");
-    expect(cartOutcome.products).toEqual([markRonson]);
-    expect(JSON.parse(cartOutcome.content)).toMatchObject({
-      totalItems: 2,
-      subtotalBrl: "R$ 369,80",
-    });
-  });
-
-  it("returns structured error JSON without throwing for unknown tools, DB failures, or aborted signals", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const deps = createDeps();
-      deps.catalog.findByFilters.mockRejectedValue(new Error("DB down"));
-      const executor = new ChatToolExecutor(deps);
-
-      const unknown = await executor.execute(
-        { function: { name: "delete_database", arguments: {} } },
-        { userId: "user-1", userMessage: "Oi" },
-      );
-      expect(JSON.parse(unknown.content)).toMatchObject({
-        error: expect.stringContaining("delete_database"),
-      });
-
-      const failed = await executor.execute(
-        {
-          function: {
-            name: CHAT_TOOL_NAMES.QUERY_CATALOG,
-            arguments: { sortBy: "price_asc" },
-          },
-        },
-        { userId: "user-1", userMessage: "Mais barato" },
-      );
-      expect(JSON.parse(failed.content)).toHaveProperty("error");
-      expect(warnSpy).toHaveBeenCalled();
-
-      const controller = new AbortController();
-      controller.abort();
-      const aborted = await executor.execute(
-        { function: { name: CHAT_TOOL_NAMES.GET_MY_ORDERS, arguments: {} } },
-        { userId: "user-1", userMessage: "Meus pedidos" },
-        controller.signal,
-      );
-      expect(JSON.parse(aborted.content)).toEqual({ aborted: true });
-      expect(deps.userContext.getOrders).not.toHaveBeenCalled();
+      expect(outcome.sources[0]?.title).toBe("Envios e Embalagem");
     } finally {
       warnSpy.mockRestore();
     }

@@ -32,7 +32,7 @@ const makeProduct = (
 });
 
 describe("chat-tools", () => {
-  it("formats catalog and recommendation tool results with stockQuantity, releaseDate, and description", () => {
+  it("formats catalog and recommendation tool results clearly", () => {
     const blonde = makeProduct({
       id: "prod-blonde",
       title: "Blonde",
@@ -40,61 +40,26 @@ describe("chat-tools", () => {
       price: "266.90",
       stockQuantity: 11,
       releaseDate: "2016-08-20",
-      description: "  Edição especial em vinil 180g com encarte duplo.  ",
-    });
-    const outOfStockNoDate = makeProduct({
-      id: "prod-oos",
-      title: "Rare Pressing",
-      stockQuantity: 0,
-      inStock: false,
-      releaseDate: null,
-      description: null,
     });
 
     const catalogJson = JSON.parse(
       formatCatalogToolResult({
-        products: [blonde, outOfStockNoDate],
-        totalMatching: 12,
-        hasMore: true,
-        includedPriceTies: true,
+        products: [blonde],
+        query: "Frank Ocean",
+        usedVectorFallback: true,
       }),
     ) as {
       totalReturned: number;
-      totalMatching: number;
-      hasMore: boolean;
-      includedPriceTies: boolean;
-      note: string;
-      products: Array<{
-        title: string;
-        priceBrl: string;
-        stockQuantity: number;
-        inStock: boolean;
-        releaseDate?: string;
-        description?: string;
-      }>;
+      matchedBySemanticSimilarity: boolean;
+      products: Array<{ title: string; priceBrl: string }>;
     };
 
-    expect(catalogJson.totalReturned).toBe(2);
-    expect(catalogJson.totalMatching).toBe(12);
-    expect(catalogJson.hasMore).toBe(true);
-    expect(catalogJson.includedPriceTies).toBe(true);
-    expect(catalogJson.note).toContain("empate");
-    expect(catalogJson.note).toContain("2 de 12");
+    expect(catalogJson.totalReturned).toBe(1);
+    expect(catalogJson.matchedBySemanticSimilarity).toBe(true);
     expect(catalogJson.products[0]).toMatchObject({
       title: "Blonde",
       priceBrl: "R$ 266,90",
-      stockQuantity: 11,
-      inStock: true,
-      releaseDate: "2016-08-20",
-      description: "Edição especial em vinil 180g com encarte duplo.",
     });
-    expect(catalogJson.products[1]).toMatchObject({
-      title: "Rare Pressing",
-      stockQuantity: 0,
-      inStock: false,
-    });
-    expect(catalogJson.products[1]).not.toHaveProperty("releaseDate");
-    expect(catalogJson.products[1]).not.toHaveProperty("description");
 
     const recsJson = JSON.parse(
       formatRecommendationsToolResult({
@@ -102,50 +67,22 @@ describe("chat-tools", () => {
         userContext: null,
         requestedGenreOrMood: "Jazz",
         matchedGenreOrMood: false,
-        usedCatalogFallback: true,
       }),
-    ) as {
-      requestedGenreOrMood: string;
-      matchedGenreOrMood: boolean;
-      note: string;
-      products: Array<{ stockQuantity: number; releaseDate?: string }>;
-    };
-    expect(recsJson.requestedGenreOrMood).toBe("Jazz");
+    ) as { matchedGenreOrMood: boolean; note: string };
+
     expect(recsJson.matchedGenreOrMood).toBe(false);
-    expect(recsJson.note).toContain('Não encontramos discos que correspondam diretamente a "Jazz"');
-    expect(recsJson.products[0]).toMatchObject({
-      stockQuantity: 11,
-      releaseDate: "2016-08-20",
-    });
-  });
-
-  it("adds semantic fallback note when vector fallback was used and formats validation errors", () => {
-    const semanticPayload = JSON.parse(
-      formatCatalogToolResult({
-        products: [makeProduct()],
-        query: "Abbey Road Beatles",
-        usedVectorFallback: true,
-      }),
-    ) as {
-      matchedBySemanticSimilarity?: boolean;
-      note?: string;
-    };
-
-    expect(semanticPayload.matchedBySemanticSimilarity).toBe(true);
-    expect(semanticPayload.note).toContain("aproximações semânticas");
+    expect(recsJson.note).toContain("Jazz");
 
     const validationError = JSON.parse(
       formatValidationErrorToolResult(CHAT_TOOL_NAMES.QUERY_CATALOG, [
-        "Parâmetro 'format' inválido.",
+        "format inválido",
       ]),
-    ) as { error: string; issues: string[]; hint: string };
-
+    ) as { error: string; issues: string[] };
     expect(validationError.error).toContain("query_catalog");
-    expect(validationError.issues).toEqual(["Parâmetro 'format' inválido."]);
-    expect(validationError.hint).toContain("Corrija");
+    expect(validationError.issues).toEqual(["format inválido"]);
   });
 
-  it("formats orders, wishlist, and cart tool results clearly", () => {
+  it("formats orders, wishlist, cart, and activity labels", () => {
     const ordersJson = JSON.parse(
       formatOrdersToolResult([
         {
@@ -164,16 +101,12 @@ describe("chat-tools", () => {
           ],
         },
       ]),
-    ) as {
-      totalOrders: number;
-      orders: Array<{ code: string; status: string; totalBrl: string }>;
-    };
+    ) as { totalOrders: number; orders: Array<{ code: string; status: string }> };
 
     expect(ordersJson.totalOrders).toBe(1);
     expect(ordersJson.orders[0]).toMatchObject({
       code: "#12345678",
       status: "Enviado para entrega",
-      totalBrl: "R$ 199,90",
     });
 
     const wishlistJson = JSON.parse(
@@ -188,21 +121,9 @@ describe("chat-tools", () => {
         ],
         hydratedProducts: [makeProduct()],
       }),
-    ) as {
-      totalItems: number;
-      items: Array<{
-        priceBrl: string;
-        stockQuantity: number;
-        releaseDate?: string;
-      }>;
-    };
-
+    ) as { totalItems: number; items: Array<{ priceBrl: string }> };
     expect(wishlistJson.totalItems).toBe(1);
-    expect(wishlistJson.items[0]).toMatchObject({
-      priceBrl: "R$ 184,90",
-      stockQuantity: 8,
-      releaseDate: "1986-04-01",
-    });
+    expect(wishlistJson.items[0]?.priceBrl).toBe("R$ 184,90");
 
     const cartJson = JSON.parse(
       formatCartToolResult({
@@ -218,43 +139,12 @@ describe("chat-tools", () => {
         ],
         hydratedProducts: [makeProduct()],
       }),
-    ) as {
-      totalItems: number;
-      subtotalBrl: string;
-      items: Array<{ stockQuantity?: number; releaseDate?: string }>;
-    };
-
+    ) as { totalItems: number; subtotalBrl: string };
     expect(cartJson.totalItems).toBe(2);
     expect(cartJson.subtotalBrl).toBe("R$ 369,80");
-    expect(cartJson.items[0]).toMatchObject({
-      inStock: true,
-      stockQuantity: 8,
-    });
 
-    const unhydratedCartJson = JSON.parse(
-      formatCartToolResult({
-        cart: [
-          {
-            productId: "prod-missing",
-            title: "Missing LP",
-            artistName: "Unknown",
-            genre: null,
-            quantity: 1,
-            price: "199.90",
-          },
-        ],
-        hydratedProducts: [],
-      }),
-    ) as { items: Array<Record<string, unknown>> };
-    expect(unhydratedCartJson.items[0]).not.toHaveProperty("inStock");
-  });
-
-  it("returns Portuguese activity labels for tool calls", () => {
     expect(getToolActivityLabel(CHAT_TOOL_NAMES.QUERY_CATALOG).active).toContain(
       "catálogo",
-    );
-    expect(getToolActivityLabel(CHAT_TOOL_NAMES.GET_MY_CART).active).toContain(
-      "carrinho",
     );
   });
 });

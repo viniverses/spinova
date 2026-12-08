@@ -94,13 +94,6 @@ export interface VectorCatalogSearchInput {
   limit: number;
 }
 
-export interface CatalogSearchResult {
-  products: ChatRecommendedProduct[];
-  totalMatching: number;
-  hasMore: boolean;
-  includedPriceTies?: boolean;
-}
-
 export interface ChatCatalogPort {
   findByIds(productIds: string[]): Promise<ChatRecommendedProduct[]>;
   findByTextMatch(
@@ -108,10 +101,10 @@ export interface ChatCatalogPort {
     limit: number,
     filter?: CatalogStructuredFilter | null,
     excludeProductIds?: string[],
-  ): Promise<CatalogSearchResult>;
+  ): Promise<ChatRecommendedProduct[]>;
   findByFilters(
     input: FindByFiltersInput,
-  ): Promise<CatalogSearchResult>;
+  ): Promise<ChatRecommendedProduct[]>;
   searchByVector(
     input: VectorCatalogSearchInput,
   ): Promise<ChatRecommendedProduct[]>;
