@@ -205,5 +205,5 @@ export interface ChatLlmTurnOptions {
   tools?: ChatToolDefinition[];
   toolChoice?: "auto" | "none";
   temperature?: number;
-  numPredict?: number;
+  maxTokens?: number;
 }

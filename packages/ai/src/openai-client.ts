@@ -41,7 +41,7 @@ export interface AiChatTurnOptions {
   tools?: AiToolDefinition[];
   toolChoice?: "auto" | "none";
   temperature?: number;
-  numPredict?: number;
+  maxTokens?: number;
 }
 
 export interface AiChatProvider {
@@ -288,7 +288,7 @@ export class OpenAiCompatibleClient
           messages: toOpenAiMessages(messages),
           stream: true,
           temperature: options?.temperature ?? this.temperature,
-          max_tokens: options?.numPredict ?? this.maxTokens,
+          max_tokens: options?.maxTokens ?? this.maxTokens,
           ...(tools ? { tools, tool_choice: toolChoice } : {}),
         },
         { signal, timeout: this.timeoutMs },

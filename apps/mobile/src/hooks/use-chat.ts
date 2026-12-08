@@ -27,7 +27,8 @@ const mergeActivity = (
   current: AgentActivityItem[] | undefined,
   incoming: AgentActivityItem,
 ): AgentActivityItem[] => {
-  const list = completeSteps(current, incoming.id);
+  const list =
+    incoming.type === "search" ? completeSteps(current) : (current ?? []);
   const idx = list.findIndex((item) => item.id === incoming.id);
   return idx < 0
     ? [...list, incoming]

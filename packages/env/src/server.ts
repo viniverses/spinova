@@ -37,12 +37,6 @@ export const serverEnvSchema = z.object({
     .min(1_000)
     .max(300_000)
     .default(10_000),
-  OLLAMA_NUM_CTX: z.coerce
-    .number()
-    .int()
-    .min(1_024)
-    .max(131_072)
-    .default(8_192),
 });
 
 export const env = parseEnv(serverEnvSchema, process.env);

@@ -263,22 +263,34 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
           },
         };
 
-        for (const p of outcome.products) {
-          if (
-            products.length >= MAX_RECOMMENDED_PRODUCTS ||
-            seenProductIds.has(p.id)
-          ) {
-            continue;
-          }
-          seenProductIds.add(p.id);
-          products.push(p);
-          metadataFlushed = false;
-        }
-
         for (const s of outcome.sources) {
           if (seenSourceIds.has(s.id)) continue;
           seenSourceIds.add(s.id);
           sources.push(s);
+          metadataFlushed = false;
+        }
+      }
+
+      const maxRoundProducts = Math.max(
+        0,
+        ...outcomes.map((outcome) => outcome.products.length),
+      );
+      for (
+        let idx = 0;
+        idx < maxRoundProducts && products.length < MAX_RECOMMENDED_PRODUCTS;
+        idx += 1
+      ) {
+        for (const outcome of outcomes) {
+          const product = outcome.products[idx];
+          if (
+            !product ||
+            products.length >= MAX_RECOMMENDED_PRODUCTS ||
+            seenProductIds.has(product.id)
+          ) {
+            continue;
+          }
+          seenProductIds.add(product.id);
+          products.push(product);
           metadataFlushed = false;
         }
       }

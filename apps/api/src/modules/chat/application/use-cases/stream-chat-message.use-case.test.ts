@@ -322,8 +322,53 @@ describe("StreamChatMessageUseCase", () => {
           .streamChatTurn,
       },
     });
-    await expect(collectEvents(emptyUseCase, "Oi")).rejects.toBeInstanceOf(
-      ChatServiceUnavailableError,
+    await expect(
+      collectEvents(emptyUseCase, "Oi"),
+    ).rejects.toBeInstanceOf(ChatServiceUnavailableError);
+  });
+
+  it("interleaves product cards round-robin across parallel tool calls up to 6", async () => {
+    const deps = createBaseDeps();
+    const cheap = [1, 2, 3, 4].map((n) =>
+      makeProduct(`cheap-${n}`, `Cheap ${n}`, "Artist", "100.00"),
     );
+    const expensive = [1, 2, 3, 4].map((n) =>
+      makeProduct(`exp-${n}`, `Exp ${n}`, "Artist", "300.00"),
+    );
+    deps.catalog.findByFilters
+      .mockResolvedValueOnce(cheap)
+      .mockResolvedValueOnce(expensive);
+
+    const { streamChatTurn } = scriptTurns([
+      [
+        {
+          type: "tool_calls",
+          toolCalls: [
+            { id: "tc-1", function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: { sortBy: "price_asc" } } },
+            { id: "tc-2", function: { name: CHAT_TOOL_NAMES.QUERY_CATALOG, arguments: { sortBy: "price_desc" } } },
+          ],
+        },
+      ],
+      [{ type: "delta", content: "Aqui estão os mais baratos e mais caros." }],
+    ]);
+
+    const useCase = new StreamChatMessageUseCase({
+      ...deps,
+      llmChat: { streamChatTurn },
+    });
+    const events = await collectEvents(useCase, "Mais barato e mais caro?");
+    const productsEvent = events.find((e) => e.type === "products");
+
+    expect(productsEvent?.type).toBe("products");
+    if (productsEvent?.type === "products") {
+      expect(productsEvent.products.map((p) => p.id)).toEqual([
+        "cheap-1",
+        "exp-1",
+        "cheap-2",
+        "exp-2",
+        "cheap-3",
+        "exp-3",
+      ]);
+    }
   });
 });

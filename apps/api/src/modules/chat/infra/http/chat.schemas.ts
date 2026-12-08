@@ -1,5 +1,6 @@
 import { t as Type } from "elysia";
 
+import { NullableStringSchema } from "../../../../http/schemas/common.schemas.ts";
 import {
   InternalServerErrorResponseSchema,
   NotFoundResponseSchema,
@@ -7,6 +8,7 @@ import {
   UnauthorizedResponseSchema,
   ValidationErrorResponseSchema,
 } from "../../../../http/schemas/error.schemas.ts";
+import { ProductCatalogItemSchema } from "../../../../http/schemas/product-summary.schemas.ts";
 
 export const ChatRoleSchema = Type.Union(
   [Type.Literal("user"), Type.Literal("assistant")],
@@ -66,43 +68,15 @@ export const ChatSourceSchema = Type.Object({
   helpTopicId: Type.Optional(Type.String()),
 });
 
-export const ChatRecommendedProductSchema = Type.Object({
-  id: Type.String(),
-  albumId: Type.Optional(Type.String()),
-  title: Type.String(),
-  artist: Type.Object({
-    id: Type.String(),
-    name: Type.String(),
-    slug: Type.String(),
+export const ChatRecommendedProductSchema = Type.Composite([
+  Type.Omit(ProductCatalogItemSchema, ["albumId", "sku", "currency"]),
+  Type.Partial(
+    Type.Pick(ProductCatalogItemSchema, ["albumId", "sku", "currency"]),
+  ),
+  Type.Object({
+    description: Type.Optional(NullableStringSchema),
   }),
-  sku: Type.Optional(Type.String()),
-  price: Type.String(),
-  compareAtPrice: Type.Union([Type.String(), Type.Null()]),
-  currency: Type.Optional(Type.Literal("BRL")),
-  edition: Type.Union([
-    Type.Literal("standard"),
-    Type.Literal("deluxe"),
-    Type.Literal("colored"),
-  ]),
-  format: Type.Union([
-    Type.Literal("vinyl"),
-    Type.Literal("cd"),
-    Type.Literal("cassette"),
-  ]),
-  stockQuantity: Type.Number(),
-  inStock: Type.Boolean(),
-  isImported: Type.Boolean(),
-  genre: Type.Union([Type.String(), Type.Null()]),
-  releaseDate: Type.Union([Type.String(), Type.Null()]),
-  description: Type.Optional(Type.Union([Type.String(), Type.Null()])),
-  image: Type.Union([
-    Type.Object({
-      url: Type.String(),
-      altText: Type.Union([Type.String(), Type.Null()]),
-    }),
-    Type.Null(),
-  ]),
-});
+]);
 
 export const ChatThreadSummarySchema = Type.Object({
   id: Type.String(),
