@@ -160,7 +160,7 @@ export function ChatThreadsSheet({
 }: ChatThreadsSheetProps) {
   const insets = useSafeAreaInsets();
   const bottomSheetRef = useRef<BottomSheet>(null);
-  const snapPoints = useMemo(() => ["75%"], []);
+  const snapPoints = useMemo(() => ["40%", "100%"], []);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -274,14 +274,14 @@ export function ChatThreadsSheet({
         <View className="h-px w-full bg-white/10" />
 
         {isLoading && threads.length === 0 ? (
-          <View className="flex-1 items-center justify-center gap-3 px-6 py-16">
+          <View className="flex-1 items-center justify-center gap-3 px-6 py-8">
             <ActivityIndicator size="small" color="#E14842" />
             <Text className="font-golos text-sm text-muted">
               Carregando conversas…
             </Text>
           </View>
         ) : error && threads.length === 0 ? (
-          <View className="flex-1 items-center justify-center gap-3 px-6 py-16">
+          <View className="flex-1 items-center justify-center gap-3 px-6 py-8">
             <Ionicons name="cloud-offline-outline" size={28} color="#8E8990" />
             <Text className="text-center font-golos text-sm text-muted">
               {error}
@@ -298,7 +298,7 @@ export function ChatThreadsSheet({
             </Pressable>
           </View>
         ) : threads.length === 0 ? (
-          <View className="flex-1 items-center justify-center gap-2.5 px-6 py-16">
+          <View className="flex-1 items-center justify-center gap-2.5 px-6 py-8">
             <View className="mb-1 h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-surface-base">
               <Ionicons name="chatbubbles-outline" size={20} color="#8E8990" />
             </View>

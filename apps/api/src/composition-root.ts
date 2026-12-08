@@ -1,6 +1,5 @@
 import { createAiClient } from "@spinova/ai";
 import { auth } from "@spinova/auth";
-import { KNOWLEDGE_EMBEDDING_DIMENSIONS } from "@spinova/database";
 
 import { createApp } from "./app.ts";
 import {
@@ -148,7 +147,6 @@ export const createRouteModules = (
     llmChat: aiAdapter,
     toolRegistry: chatToolRegistry,
     threadStore: chatThreadRepository,
-    expectedEmbeddingDimensions: KNOWLEDGE_EMBEDDING_DIMENSIONS,
   });
 
   return {

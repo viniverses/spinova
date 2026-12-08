@@ -29,19 +29,19 @@ export type ToolValidationResult<T> =
   | { ok: true; data: T }
   | { ok: false; issues: string[] };
 
-export interface ParsedQueryCatalogArgs {
-  query?: string;
-  filter: CatalogStructuredFilter;
-  limit: number;
-}
-
-export interface ParsedRecommendationsArgs {
-  genreOrMood?: string;
-  limit: number;
-}
-
-export interface ParsedSearchHelpArgs {
-  query: string;
+export interface ParsedToolArgsMap {
+  [CHAT_TOOL_NAMES.QUERY_CATALOG]: {
+    query?: string;
+    filter: CatalogStructuredFilter;
+    limit: number;
+  };
+  [CHAT_TOOL_NAMES.GET_PERSONALIZED_RECOMMENDATIONS]: {
+    genreOrMood?: string;
+    limit: number;
+  };
+  [CHAT_TOOL_NAMES.SEARCH_STORE_HELP]: {
+    query: string;
+  };
 }
 
 export const DEFAULT_CATALOG_TOOL_LIMIT = 4;

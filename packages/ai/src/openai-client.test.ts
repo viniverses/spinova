@@ -646,4 +646,61 @@ describe("OpenAiCompatibleClient", () => {
       code: "TIMEOUT",
     });
   });
+
+  it("routes /chat/completions and /embeddings to separate endpoints and API keys when configured", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.endsWith("/embeddings")) {
+        return new Response(
+          JSON.stringify({
+            object: "list",
+            data: [{ object: "embedding", index: 0, embedding: [0.3, 0.7] }],
+            model: "nomic-embed-text",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      return new Response(
+        makeSseStream([
+          {
+            id: "chatcmpl-ds",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: "deepseek-chat",
+            choices: [{ index: 0, delta: { content: "Oi!" }, finish_reason: "stop" }],
+          },
+          "[DONE]",
+        ]),
+        { status: 200, headers: { "Content-Type": "text/event-stream" } },
+      );
+    });
+
+    const client = new OpenAiCompatibleClient({
+      baseUrl: "https://api.deepseek.com",
+      apiKey: "ds-secret",
+      embedBaseUrl: "http://localhost:11434/v1",
+      embedApiKey: "ollama",
+      model: "deepseek-chat",
+      embedModel: "nomic-embed-text",
+      timeoutMs: 5000,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    const deltas: string[] = [];
+    for await (const chunk of client.streamChatTurn([
+      { role: "user", content: "Oi" },
+    ])) {
+      if (chunk.type === "delta") deltas.push(chunk.content);
+    }
+    const vectors = await client.embed(["frete"]);
+
+    expect(deltas.join("")).toBe("Oi!");
+    expect(vectors).toEqual([[0.3, 0.7]]);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "https://api.deepseek.com/chat/completions",
+    );
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      "http://localhost:11434/v1/embeddings",
+    );
+  });
 });

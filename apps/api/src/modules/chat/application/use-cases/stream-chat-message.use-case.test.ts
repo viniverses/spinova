@@ -15,10 +15,7 @@ import type {
   RetrievedKnowledgeChunk,
   StoredChatMessage,
 } from "../../domain/chat.types.ts";
-import {
-  CHAT_TOOLS,
-  defaultChatToolRegistry,
-} from "../../infra/ai/zod-chat-tool.registry.ts";
+import { defaultChatToolRegistry } from "../../infra/ai/zod-chat-tool.registry.ts";
 import { StreamChatMessageUseCase } from "./stream-chat-message.use-case.ts";
 
 const makeProduct = (
@@ -218,7 +215,7 @@ describe("StreamChatMessageUseCase", () => {
 
     expect(streamChatTurn).toHaveBeenCalledWith(
       expect.any(Array),
-      { tools: CHAT_TOOLS, temperature: 0 },
+      { tools: defaultChatToolRegistry.definitions, temperature: 0 },
       undefined,
     );
     expect(deps.embedding.embed).not.toHaveBeenCalled();
@@ -236,6 +233,7 @@ describe("StreamChatMessageUseCase", () => {
 
     const { streamChatTurn, seenOptions } = scriptTurns([
       [
+        { type: "delta", content: "Vou buscar no catálogo para você." },
         {
           type: "tool_calls",
           toolCalls: [
@@ -256,9 +254,15 @@ describe("StreamChatMessageUseCase", () => {
     const events = await collectEvents(useCase, "Posso trocar o Pang?");
 
     expect(seenOptions.at(-1)).toEqual({
-      tools: CHAT_TOOLS,
+      tools: defaultChatToolRegistry.definitions,
       toolChoice: "none",
     });
+    expect(
+      events
+        .filter((e) => e.type === "delta")
+        .map((e) => e.content)
+        .join(""),
+    ).toBe("Sim, você pode trocar o **Pang** em até 30 dias.");
     const productsIdx = events.findIndex((e) => e.type === "products");
     const sourcesIdx = events.findIndex((e) => e.type === "sources");
     const deltaIdx = events.findIndex((e) => e.type === "delta");

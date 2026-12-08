@@ -14,12 +14,24 @@ import type {
 
 export type SpinovaAiProvider = AiChatProvider & AiEmbeddingProvider;
 
-const toUserFacingError = (error: AiProviderError): ChatServiceUnavailableError =>
-  new ChatServiceUnavailableError(
+const toUserFacingError = (
+  error: AiProviderError,
+  logError = true,
+): ChatServiceUnavailableError => {
+  if (logError) {
+    console.error("[chat] AI provider error", {
+      code: error.code,
+      statusCode: error.statusCode,
+      message: error.message,
+    });
+  }
+
+  return new ChatServiceUnavailableError(
     error.code === "TIMEOUT"
       ? "O assistente demorou demais para responder. Tente novamente em instantes."
       : "O serviço de IA está indisponível no momento. Tente novamente em instantes.",
   );
+};
 
 export class SpinovaAiAdapter implements LlmChatPort, EmbeddingPort {
   constructor(private readonly provider: SpinovaAiProvider) {}
@@ -28,7 +40,7 @@ export class SpinovaAiAdapter implements LlmChatPort, EmbeddingPort {
     try {
       return await this.provider.embed(texts, signal);
     } catch (error) {
-      if (error instanceof AiProviderError) throw toUserFacingError(error);
+      if (error instanceof AiProviderError) throw toUserFacingError(error, false);
       throw error;
     }
   }

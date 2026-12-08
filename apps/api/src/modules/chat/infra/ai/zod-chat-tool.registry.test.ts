@@ -25,7 +25,7 @@ describe("ZodChatToolRegistry", () => {
 
   it("validates query_catalog arguments and rejects unknown keys, invalid enums, and inverted price ranges", () => {
     expect(
-      registry.parseQueryCatalogArgs({
+      registry.parseArgs(CHAT_TOOL_NAMES.QUERY_CATALOG, {
         query: "  FKA twigs  ",
         sortBy: "price_asc",
         format: "vinyl",
@@ -47,10 +47,17 @@ describe("ZodChatToolRegistry", () => {
       },
     });
 
-    expect(registry.parseQueryCatalogArgs({ artist: "SZA" }).ok).toBe(false);
-    expect(registry.parseQueryCatalogArgs({ format: "mp3" }).ok).toBe(false);
     expect(
-      registry.parseQueryCatalogArgs({ minPrice: 300, maxPrice: 150 }),
+      registry.parseArgs(CHAT_TOOL_NAMES.QUERY_CATALOG, { artist: "SZA" }).ok,
+    ).toBe(false);
+    expect(
+      registry.parseArgs(CHAT_TOOL_NAMES.QUERY_CATALOG, { format: "mp3" }).ok,
+    ).toBe(false);
+    expect(
+      registry.parseArgs(CHAT_TOOL_NAMES.QUERY_CATALOG, {
+        minPrice: 300,
+        maxPrice: 150,
+      }),
     ).toEqual({
       ok: false,
       issues: ["minPrice não pode ser maior que maxPrice."],
@@ -59,19 +66,27 @@ describe("ZodChatToolRegistry", () => {
 
   it("validates recommendations and help arguments with defaults and fallback query", () => {
     expect(
-      registry.parseRecommendationsArgs({ genreOrMood: "  jazz  " }),
+      registry.parseArgs(CHAT_TOOL_NAMES.GET_PERSONALIZED_RECOMMENDATIONS, {
+        genreOrMood: "  jazz  ",
+      }),
     ).toEqual({
       ok: true,
       data: { genreOrMood: "jazz", limit: 4 },
     });
 
     expect(
-      registry.parseSearchHelpArgs({}, "Qual o prazo de entrega?"),
+      registry.parseArgs(
+        CHAT_TOOL_NAMES.SEARCH_STORE_HELP,
+        {},
+        "Qual o prazo de entrega?",
+      ),
     ).toEqual({
       ok: true,
       data: { query: "Qual o prazo de entrega?" },
     });
 
-    expect(registry.parseSearchHelpArgs({}, "   ").ok).toBe(false);
+    expect(
+      registry.parseArgs(CHAT_TOOL_NAMES.SEARCH_STORE_HELP, {}, "   ").ok,
+    ).toBe(false);
   });
 });

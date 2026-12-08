@@ -40,13 +40,13 @@ export interface StreamChatMessageDependencies {
   llmChat: LlmChatPort;
   toolRegistry: ChatToolRegistryPort;
   threadStore?: ChatThreadStorePort;
-  expectedEmbeddingDimensions?: number;
 }
 
 const MAX_TOOL_ROUNDS = 3;
 const MAX_TOOL_CALLS_PER_ROUND = 4;
 const MAX_RECOMMENDED_PRODUCTS = 6;
 const MAX_THREAD_TITLE_CHARS = 80;
+const PREAMBLE_BUFFER_CHARS = 140;
 
 const buildThreadTitle = (message: string): string => {
   const singleLine = message.replace(/\s+/g, " ").trim();
@@ -68,6 +68,27 @@ const findLastTurnRange = (storedMessages: StoredChatMessage[]) => {
   return null;
 };
 
+const interleaveProducts = (
+  target: ChatRecommendedProduct[],
+  seenIds: Set<string>,
+  lists: ChatRecommendedProduct[][],
+): boolean => {
+  let added = false;
+  const maxLen = Math.max(0, ...lists.map((l) => l.length));
+  for (let idx = 0; idx < maxLen && target.length < MAX_RECOMMENDED_PRODUCTS; idx += 1) {
+    for (const list of lists) {
+      const product = list[idx];
+      if (!product || target.length >= MAX_RECOMMENDED_PRODUCTS || seenIds.has(product.id)) {
+        continue;
+      }
+      seenIds.add(product.id);
+      target.push(product);
+      added = true;
+    }
+  }
+  return added;
+};
+
 export class StreamChatMessageUseCase implements StreamChatMessage {
   private readonly toolExecutor: ChatToolExecutor;
 
@@ -78,7 +99,6 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       userContext: deps.userContext,
       catalog: deps.catalog,
       toolRegistry: deps.toolRegistry,
-      expectedEmbeddingDimensions: deps.expectedEmbeddingDimensions,
     });
   }
 
@@ -180,6 +200,8 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       const allowTools = round < MAX_TOOL_ROUNDS;
       const pendingCalls: ChatToolCall[] = [];
       let roundText = "";
+      let preambleBuffer = "";
+      let preambleFlushed = !allowTools;
 
       const turnOptions = allowTools
         ? round === 0
@@ -196,6 +218,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
 
         if (chunk.type === "tool_calls") {
           if (allowTools) {
+            preambleBuffer = "";
             pendingCalls.push(
               ...chunk.toolCalls.slice(
                 0,
@@ -207,15 +230,31 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
         }
 
         if (chunk.content.length > 0 && pendingCalls.length === 0) {
-          yield* flushMetadata();
-          roundText += chunk.content;
-          yield { type: "delta", content: chunk.content };
+          if (!preambleFlushed) {
+            preambleBuffer += chunk.content;
+            if (preambleBuffer.length > PREAMBLE_BUFFER_CHARS) {
+              preambleFlushed = true;
+              yield* flushMetadata();
+              roundText += preambleBuffer;
+              yield { type: "delta", content: preambleBuffer };
+              preambleBuffer = "";
+            }
+          } else {
+            yield* flushMetadata();
+            roundText += chunk.content;
+            yield { type: "delta", content: chunk.content };
+          }
         }
       }
 
       if (signal?.aborted) return;
 
       if (pendingCalls.length === 0) {
+        if (preambleBuffer.length > 0) {
+          yield* flushMetadata();
+          roundText += preambleBuffer;
+          yield { type: "delta", content: preambleBuffer };
+        }
         finalReply = roundText;
         break;
       }
@@ -271,28 +310,14 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
         }
       }
 
-      const maxRoundProducts = Math.max(
-        0,
-        ...outcomes.map((outcome) => outcome.products.length),
-      );
-      for (
-        let idx = 0;
-        idx < maxRoundProducts && products.length < MAX_RECOMMENDED_PRODUCTS;
-        idx += 1
+      if (
+        interleaveProducts(
+          products,
+          seenProductIds,
+          outcomes.map((o) => o.products),
+        )
       ) {
-        for (const outcome of outcomes) {
-          const product = outcome.products[idx];
-          if (
-            !product ||
-            products.length >= MAX_RECOMMENDED_PRODUCTS ||
-            seenProductIds.has(product.id)
-          ) {
-            continue;
-          }
-          seenProductIds.add(product.id);
-          products.push(product);
-          metadataFlushed = false;
-        }
+        metadataFlushed = false;
       }
 
       const cleanCalls: ChatToolCall[] = pendingCalls.map((call) => ({
@@ -347,34 +372,57 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
         products: products.length > 0 ? [...products] : null,
       });
 
-      try {
-        if (!activeThreadId) {
-          const created = await this.deps.threadStore.createThreadWithMessages({
-            userId: input.userId,
-            title: buildThreadTitle(trimmedMessage),
-            messages: turnRecords,
-          });
-          yield { type: "thread", threadId: created.id };
-        } else if (replaceRange) {
-          await this.deps.threadStore.replaceMessagesFromSequence({
-            threadId: activeThreadId,
-            userId: input.userId,
-            fromSequence: replaceRange.fromSequence,
-            expectedLastSequence: replaceRange.expectedLastSequence,
-            messages: turnRecords,
-          });
-        } else {
-          await this.deps.threadStore.appendMessages({
-            threadId: activeThreadId,
-            userId: input.userId,
-            messages: turnRecords,
-          });
-        }
-      } catch (error) {
-        console.warn("[chat] Failed to persist chat turn", error);
+      const createdThreadId = await this.persistTurn({
+        threadStore: this.deps.threadStore,
+        userId: input.userId,
+        activeThreadId,
+        replaceRange,
+        trimmedMessage,
+        turnRecords,
+      });
+      if (createdThreadId) {
+        yield { type: "thread", threadId: createdThreadId };
       }
     }
 
     yield { type: "done" };
+  }
+
+  private async persistTurn(params: {
+    threadStore: ChatThreadStorePort;
+    userId: string;
+    activeThreadId?: string;
+    replaceRange: { fromSequence: number; expectedLastSequence: number } | null;
+    trimmedMessage: string;
+    turnRecords: AppendChatMessageInput[];
+  }): Promise<string | undefined> {
+    try {
+      if (!params.activeThreadId) {
+        const created = await params.threadStore.createThreadWithMessages({
+          userId: params.userId,
+          title: buildThreadTitle(params.trimmedMessage),
+          messages: params.turnRecords,
+        });
+        return created.id;
+      }
+      if (params.replaceRange) {
+        await params.threadStore.replaceMessagesFromSequence({
+          threadId: params.activeThreadId,
+          userId: params.userId,
+          fromSequence: params.replaceRange.fromSequence,
+          expectedLastSequence: params.replaceRange.expectedLastSequence,
+          messages: params.turnRecords,
+        });
+        return undefined;
+      }
+      await params.threadStore.appendMessages({
+        threadId: params.activeThreadId,
+        userId: params.userId,
+        messages: params.turnRecords,
+      });
+    } catch (error) {
+      console.warn("[chat] Failed to persist chat turn", error);
+    }
+    return undefined;
   }
 }

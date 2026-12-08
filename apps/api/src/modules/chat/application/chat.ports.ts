@@ -1,7 +1,5 @@
 import type {
-  ParsedQueryCatalogArgs,
-  ParsedRecommendationsArgs,
-  ParsedSearchHelpArgs,
+  ParsedToolArgsMap,
   ToolValidationResult,
 } from "../domain/chat-tools.ts";
 import type {
@@ -23,16 +21,11 @@ import type {
 
 export interface ChatToolRegistryPort {
   readonly definitions: ChatToolDefinition[];
-  parseQueryCatalogArgs(
+  parseArgs<K extends keyof ParsedToolArgsMap>(
+    toolName: K,
     raw: Record<string, unknown>,
-  ): ToolValidationResult<ParsedQueryCatalogArgs>;
-  parseRecommendationsArgs(
-    raw: Record<string, unknown>,
-  ): ToolValidationResult<ParsedRecommendationsArgs>;
-  parseSearchHelpArgs(
-    raw: Record<string, unknown>,
-    fallbackQuery: string,
-  ): ToolValidationResult<ParsedSearchHelpArgs>;
+    fallbackQuery?: string,
+  ): ToolValidationResult<ParsedToolArgsMap[K]>;
 }
 
 export interface LlmChatPort {

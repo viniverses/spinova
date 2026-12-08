@@ -6,9 +6,7 @@ import {
   DEFAULT_CATALOG_TOOL_LIMIT,
   MAX_CATALOG_TOOL_LIMIT,
   type ChatToolName,
-  type ParsedQueryCatalogArgs,
-  type ParsedRecommendationsArgs,
-  type ParsedSearchHelpArgs,
+  type ParsedToolArgsMap,
   type ToolValidationResult,
 } from "../../domain/chat-tools.ts";
 import type { ChatToolDefinition } from "../../domain/chat.types.ts";
@@ -150,60 +148,49 @@ export class ZodChatToolRegistry implements ChatToolRegistryPort {
     }),
   );
 
-  parseQueryCatalogArgs(
+  parseArgs<K extends keyof ParsedToolArgsMap>(
+    toolName: K,
     raw: Record<string, unknown>,
-  ): ToolValidationResult<ParsedQueryCatalogArgs> {
-    const parsed = queryCatalogSchema.safeParse(stripNullish(raw));
-    if (!parsed.success) {
-      return { ok: false, issues: toIssues(parsed.error) };
-    }
-
-    const { query, limit, ...filter } = parsed.data;
-    return {
-      ok: true,
-      data: {
-        query: query || undefined,
-        filter,
-        limit: limit ?? DEFAULT_CATALOG_TOOL_LIMIT,
-      },
-    };
-  }
-
-  parseRecommendationsArgs(
-    raw: Record<string, unknown>,
-  ): ToolValidationResult<ParsedRecommendationsArgs> {
-    const parsed = recommendationsSchema.safeParse(stripNullish(raw));
-    if (!parsed.success) {
-      return { ok: false, issues: toIssues(parsed.error) };
-    }
-
-    return {
-      ok: true,
-      data: {
-        genreOrMood: parsed.data.genreOrMood || undefined,
-        limit: parsed.data.limit ?? DEFAULT_CATALOG_TOOL_LIMIT,
-      },
-    };
-  }
-
-  parseSearchHelpArgs(
-    raw: Record<string, unknown>,
-    fallbackQuery: string,
-  ): ToolValidationResult<ParsedSearchHelpArgs> {
+    fallbackQuery?: string,
+  ): ToolValidationResult<ParsedToolArgsMap[K]> {
     const cleaned = stripNullish(raw);
-    if (!cleaned.query && fallbackQuery.trim()) {
+
+    if (toolName === CHAT_TOOL_NAMES.QUERY_CATALOG) {
+      const parsed = queryCatalogSchema.safeParse(cleaned);
+      if (!parsed.success) return { ok: false, issues: toIssues(parsed.error) };
+      const { query, limit, ...filter } = parsed.data;
+      return {
+        ok: true,
+        data: {
+          query: query || undefined,
+          filter,
+          limit: limit ?? DEFAULT_CATALOG_TOOL_LIMIT,
+        } as ParsedToolArgsMap[K],
+      };
+    }
+
+    if (toolName === CHAT_TOOL_NAMES.GET_PERSONALIZED_RECOMMENDATIONS) {
+      const parsed = recommendationsSchema.safeParse(cleaned);
+      if (!parsed.success) return { ok: false, issues: toIssues(parsed.error) };
+      return {
+        ok: true,
+        data: {
+          genreOrMood: parsed.data.genreOrMood || undefined,
+          limit: parsed.data.limit ?? DEFAULT_CATALOG_TOOL_LIMIT,
+        } as ParsedToolArgsMap[K],
+      };
+    }
+
+    if (!cleaned.query && fallbackQuery?.trim()) {
       cleaned.query = fallbackQuery.trim();
     }
-
     const parsed = searchHelpSchema.safeParse(cleaned);
-    if (!parsed.success) {
-      return { ok: false, issues: toIssues(parsed.error) };
-    }
-
-    return { ok: true, data: { query: parsed.data.query } };
+    if (!parsed.success) return { ok: false, issues: toIssues(parsed.error) };
+    return {
+      ok: true,
+      data: { query: parsed.data.query } as ParsedToolArgsMap[K],
+    };
   }
 }
 
 export const defaultChatToolRegistry = new ZodChatToolRegistry();
-export const CHAT_TOOLS: ChatToolDefinition[] =
-  defaultChatToolRegistry.definitions;

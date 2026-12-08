@@ -47,8 +47,16 @@ import type {
 const DEFAULT_MIN_VECTOR_SIMILARITY = 0.55;
 const VECTOR_CANDIDATE_POOL = 20;
 const inStockRank = sql`CASE WHEN ${products.stockQuantity} > 0 THEN 1 ELSE 0 END`;
+const catalogFtsDocument = sql`(setweight(to_tsvector('portuguese', coalesce(${artists.name}, '') || ' ' || coalesce(${albums.title}, '')), 'A') || setweight(to_tsvector('portuguese', coalesce(${albums.genre}, '') || ' ' || coalesce(${albums.description}, '')), 'B'))`;
 
 const escapeLike = (value: string): string => value.replace(/[\\%_]/g, "\\$&");
+
+const isExplicitSort = (
+  sortBy: CatalogStructuredFilter["sortBy"],
+): boolean =>
+  sortBy === "price_asc" ||
+  sortBy === "price_desc" ||
+  sortBy === "release_desc";
 
 export const buildFilterConditions = (
   filter: CatalogStructuredFilter | null | undefined,
@@ -158,11 +166,13 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
     try {
       const pattern = `%${escapeLike(clean)}%`;
       const combined = sql`${artists.name} || ' ' || ${albums.title}`;
+      const tsQuery = sql`websearch_to_tsquery('portuguese', ${clean})`;
       const textMatch = or(
         ilike(albums.title, pattern),
         ilike(artists.name, pattern),
         ilike(albums.genre, pattern),
         sql`${combined} ILIKE ${pattern}`,
+        sql`${catalogFtsDocument} @@ ${tsQuery}`,
         ...(clean.length >= 4
           ? [
               sql`${albums.title} %> ${clean}`,
@@ -172,18 +182,14 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
           : []),
       );
 
-      const similarity = sql`GREATEST(word_similarity(${clean}, ${albums.title}), word_similarity(${clean}, ${artists.name}), word_similarity(${clean}, ${combined}))`;
-      const hasExplicitSort =
-        filter?.sortBy === "price_asc" ||
-        filter?.sortBy === "price_desc" ||
-        filter?.sortBy === "release_desc";
+      const similarity = sql`GREATEST(word_similarity(${clean}, ${albums.title}), word_similarity(${clean}, ${artists.name}), word_similarity(${clean}, ${combined}), ts_rank_cd(${catalogFtsDocument}, ${tsQuery}))`;
 
       const rows = await selectCatalogProducts()
         .where(
           and(textMatch, ...buildFilterConditions(filter, excludeProductIds)),
         )
         .orderBy(
-          ...(hasExplicitSort
+          ...(isExplicitSort(filter?.sortBy)
             ? buildFilterOrderClauses(filter?.sortBy)
             : [desc(similarity), desc(inStockRank), desc(products.createdAt)]),
         )
@@ -242,11 +248,6 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
         knowledgeChunks.embedding,
         queryEmbedding,
       );
-      const hasExplicitSort =
-        filter?.sortBy === "price_asc" ||
-        filter?.sortBy === "price_desc" ||
-        filter?.sortBy === "release_desc";
-
       const rows = await selectCatalogProducts()
         .innerJoin(
           knowledgeChunks,
@@ -262,7 +263,11 @@ export class DrizzleChatCatalogReader implements ChatCatalogPort {
           ),
         )
         .orderBy(asc(distance), desc(inStockRank))
-        .limit(hasExplicitSort ? Math.max(limit, VECTOR_CANDIDATE_POOL) : limit);
+        .limit(
+          isExplicitSort(filter?.sortBy)
+            ? Math.max(limit, VECTOR_CANDIDATE_POOL)
+            : limit,
+        );
 
       const mapped = rows.map(mapRow);
       if (filter?.sortBy === "price_asc") {

@@ -85,6 +85,8 @@ export class AiProviderError extends Error {
 export interface OpenAiCompatibleClientConfig {
   baseUrl?: string;
   apiKey?: string;
+  embedBaseUrl?: string;
+  embedApiKey?: string;
   model: string;
   embedModel: string;
   embedDimensions?: number;
@@ -204,6 +206,7 @@ export class OpenAiCompatibleClient
   implements AiChatProvider, AiEmbeddingProvider
 {
   private readonly client: OpenAI;
+  private readonly embedClient: OpenAI;
   private readonly model: string;
   private readonly embedModel: string;
   private readonly embedDimensions?: number;
@@ -221,19 +224,42 @@ export class OpenAiCompatibleClient
     this.temperature = config.temperature ?? 0.2;
     this.maxTokens = config.maxTokens ?? 1024;
 
+    const cleanBaseUrl = config.baseUrl?.replace(/\/+$/, "");
+    const chatApiKey = config.apiKey ?? "ollama";
+
     this.client = new OpenAI({
-      apiKey: config.apiKey ?? "ollama",
-      ...(config.baseUrl ? { baseURL: config.baseUrl.replace(/\/+$/, "") } : {}),
+      apiKey: chatApiKey,
+      ...(cleanBaseUrl ? { baseURL: cleanBaseUrl } : {}),
       maxRetries: 0,
       timeout: this.timeoutMs,
       ...(config.fetchImpl ? { fetch: config.fetchImpl } : {}),
     });
+
+    const cleanEmbedBaseUrl = config.embedBaseUrl?.replace(/\/+$/, "");
+    const embedApiKey = config.embedApiKey ?? chatApiKey;
+    const usesSeparateEmbedClient =
+      (cleanEmbedBaseUrl !== undefined && cleanEmbedBaseUrl !== cleanBaseUrl) ||
+      embedApiKey !== chatApiKey;
+
+    this.embedClient = usesSeparateEmbedClient
+      ? new OpenAI({
+          apiKey: embedApiKey,
+          ...(cleanEmbedBaseUrl
+            ? { baseURL: cleanEmbedBaseUrl }
+            : cleanBaseUrl
+              ? { baseURL: cleanBaseUrl }
+              : {}),
+          maxRetries: 0,
+          timeout: this.embedTimeoutMs,
+          ...(config.fetchImpl ? { fetch: config.fetchImpl } : {}),
+        })
+      : this.client;
   }
 
   async embed(texts: string[], signal?: AbortSignal): Promise<number[][]> {
     if (texts.length === 0) return [];
     try {
-      const res = await this.client.embeddings.create(
+      const res = await this.embedClient.embeddings.create(
         {
           model: this.embedModel,
           input: texts,
@@ -253,11 +279,7 @@ export class OpenAiCompatibleClient
         .map((item) => item.embedding);
 
       for (const vector of sorted) {
-        if (
-          !Array.isArray(vector) ||
-          vector.length === 0 ||
-          !vector.every((value) => typeof value === "number" && Number.isFinite(value))
-        ) {
+        if (!Array.isArray(vector) || vector.length === 0) {
           throw new AiProviderError("Invalid embedding vector from AI provider", {
             code: "INVALID_RESPONSE",
           });

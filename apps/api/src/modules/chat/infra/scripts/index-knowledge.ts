@@ -180,7 +180,7 @@ const run = async () => {
   const aiClient = createAiClient(aiConfig);
 
   console.log(
-    `[rag:index] Connecting to AI provider at ${aiConfig.baseUrl} (embed model: ${aiConfig.embedModel}${forceReindex ? ", --force" : ""})`,
+    `[rag:index] Connecting to AI provider at ${aiConfig.embedBaseUrl ?? aiConfig.baseUrl} (embed model: ${aiConfig.embedModel}${forceReindex ? ", --force" : ""})`,
   );
 
   const helpChunks = buildHelpChunks();

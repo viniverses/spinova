@@ -83,7 +83,7 @@ const sampleHelpChunk: RetrievedKnowledgeChunk = {
   similarity: 0.88,
 };
 
-const createDeps = (overrides?: { expectedEmbeddingDimensions?: number }) => ({
+const createDeps = () => ({
   embedding: { embed: vi.fn().mockResolvedValue([[0.1, 0.2, 0.3]]) },
   knowledgeRetriever: { searchHybrid: vi.fn().mockResolvedValue([]) },
   userContext: {
@@ -105,7 +105,6 @@ const createDeps = (overrides?: { expectedEmbeddingDimensions?: number }) => ({
     findRecommendations: vi.fn().mockResolvedValue([]),
   },
   toolRegistry: defaultChatToolRegistry,
-  ...overrides,
 });
 
 describe("ChatToolExecutor", () => {
@@ -196,23 +195,28 @@ describe("ChatToolExecutor", () => {
     });
   });
 
-  it("degrades help search to FTS on embedding error or dimension mismatch", async () => {
+  it("degrades help search to FTS on embedding failure and skips retries during cooldown", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const deps = createDeps({ expectedEmbeddingDimensions: 768 });
-      deps.embedding.embed.mockResolvedValue([Array(1536).fill(0.1)]);
+      const deps = createDeps();
+      deps.embedding.embed.mockRejectedValue(new Error("ECONNREFUSED"));
       deps.knowledgeRetriever.searchHybrid.mockResolvedValue([sampleHelpChunk]);
       const executor = new ChatToolExecutor(deps);
 
-      const outcome = await executor.execute(
+      const first = await executor.execute(
         { function: { name: CHAT_TOOL_NAMES.SEARCH_STORE_HELP, arguments: { query: "frete" } } },
         { userId: "u1", userMessage: "frete" },
       );
+      await executor.execute(
+        { function: { name: CHAT_TOOL_NAMES.SEARCH_STORE_HELP, arguments: { query: "troca" } } },
+        { userId: "u1", userMessage: "troca" },
+      );
 
+      expect(deps.embedding.embed).toHaveBeenCalledTimes(1);
       expect(deps.knowledgeRetriever.searchHybrid).toHaveBeenCalledWith(
         expect.objectContaining({ query: "frete", queryEmbedding: [] }),
       );
-      expect(outcome.sources[0]?.title).toBe("Envios e Embalagem");
+      expect(first.sources[0]?.title).toBe("Envios e Embalagem");
     } finally {
       warnSpy.mockRestore();
     }

@@ -28,7 +28,6 @@ export interface ChatToolExecutorDependencies {
   userContext: ChatUserContextPort;
   catalog: ChatCatalogPort;
   toolRegistry: ChatToolRegistryPort;
-  expectedEmbeddingDimensions?: number;
 }
 
 export interface ToolExecutionContext {
@@ -46,6 +45,7 @@ const HELP_MIN_SIMILARITY = 0.45;
 const HELP_MAX_CHUNKS_PER_TOPIC = 2;
 const PRODUCT_MIN_SIMILARITY = 0.55;
 const MAX_UI_PRODUCTS_PER_TOOL = 6;
+const EMBED_COOLDOWN_MS = 60_000;
 
 const emptyOutcome = (payload: Record<string, unknown>): ToolExecutionOutcome => ({
   content: JSON.stringify(payload),
@@ -83,6 +83,8 @@ const buildSources = (chunks: RetrievedKnowledgeChunk[]): ChatSource[] => {
 };
 
 export class ChatToolExecutor {
+  private embedCooldownUntil = 0;
+
   constructor(private readonly deps: ChatToolExecutorDependencies) {}
 
   async execute(
@@ -122,23 +124,18 @@ export class ChatToolExecutor {
   }
 
   private async safeEmbed(text: string, signal?: AbortSignal): Promise<number[]> {
+    if (Date.now() < this.embedCooldownUntil) return [];
+
     try {
       const vectors = await this.deps.embedding.embed([text], signal);
       const vector = vectors[0] ?? [];
-      if (vector.length === 0 || !vector.every(Number.isFinite)) return [];
-      if (
-        this.deps.expectedEmbeddingDimensions !== undefined &&
-        vector.length !== this.deps.expectedEmbeddingDimensions
-      ) {
-        console.warn(
-          `[chat] Embedding dimension mismatch: expected ${this.deps.expectedEmbeddingDimensions}, received ${vector.length}.`,
-        );
-        return [];
-      }
-      return vector;
-    } catch (error) {
+      return vector.length > 0 ? vector : [];
+    } catch {
       if (!signal?.aborted) {
-        console.warn("[chat] Embed failed; skipping vector search", error);
+        this.embedCooldownUntil = Date.now() + EMBED_COOLDOWN_MS;
+        console.warn(
+          "[chat] Embeddings unavailable; skipping vector search for 60s.",
+        );
       }
       return [];
     }
@@ -153,7 +150,10 @@ export class ChatToolExecutor {
     rawArgs: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<ToolExecutionOutcome> {
-    const parsed = this.deps.toolRegistry.parseQueryCatalogArgs(rawArgs);
+    const parsed = this.deps.toolRegistry.parseArgs(
+      CHAT_TOOL_NAMES.QUERY_CATALOG,
+      rawArgs,
+    );
     if (!parsed.ok) {
       return validationError(CHAT_TOOL_NAMES.QUERY_CATALOG, parsed.issues);
     }
@@ -192,7 +192,10 @@ export class ChatToolExecutor {
     context: ToolExecutionContext,
     signal?: AbortSignal,
   ): Promise<ToolExecutionOutcome> {
-    const parsed = this.deps.toolRegistry.parseRecommendationsArgs(rawArgs);
+    const parsed = this.deps.toolRegistry.parseArgs(
+      CHAT_TOOL_NAMES.GET_PERSONALIZED_RECOMMENDATIONS,
+      rawArgs,
+    );
     if (!parsed.ok) {
       return validationError(
         CHAT_TOOL_NAMES.GET_PERSONALIZED_RECOMMENDATIONS,
@@ -292,7 +295,8 @@ export class ChatToolExecutor {
     context: ToolExecutionContext,
     signal?: AbortSignal,
   ): Promise<ToolExecutionOutcome> {
-    const parsed = this.deps.toolRegistry.parseSearchHelpArgs(
+    const parsed = this.deps.toolRegistry.parseArgs(
+      CHAT_TOOL_NAMES.SEARCH_STORE_HELP,
       rawArgs,
       context.userMessage,
     );
