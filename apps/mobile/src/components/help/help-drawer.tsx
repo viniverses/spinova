@@ -105,6 +105,7 @@ export const HelpDrawer = ({ isOpen, onClose }: HelpDrawerProps) => {
         style={{
           flex: 1,
           backgroundColor: "#000000",
+          paddingTop: 12,
           paddingHorizontal: 16,
           paddingBottom: Math.max(insets.bottom + 18, 18),
         }}

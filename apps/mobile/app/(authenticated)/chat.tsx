@@ -3,6 +3,8 @@ import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -37,6 +39,7 @@ import {
   CHAT_PROMPT_BY_ID,
   CHAT_QUICK_PROMPTS,
 } from "@/components/chat/chat-prompts";
+import { ChatThreadsSheet } from "@/components/chat/chat-threads-sheet";
 import { VinylCuratorAvatar } from "@/components/chat/vinyl-curator-avatar";
 import { useChat } from "@/hooks/use-chat";
 import type { ChatSource } from "@/services/chat";
@@ -110,17 +113,56 @@ export default function ChatScreen() {
   const insets = useSafeAreaInsets();
   const scrollerRef = useRef<MessageScrollerHandle>(null);
   const [draft, setDraft] = useState("");
+  const [isThreadsOpen, setIsThreadsOpen] = useState(false);
 
   const {
+    threadId,
     messages,
     isResponding,
+    threads,
+    isLoadingThreads,
+    isLoadingThread,
+    threadsError,
+    deletingThreadId,
     sendMessage,
     retryMessage,
     stopStreaming,
+    loadThread,
+    removeThread,
+    refreshThreads,
     resetConversation,
   } = useChat();
 
   const hasMessages = messages.length > 0;
+
+  const handleOpenThreads = useCallback(() => {
+    Keyboard.dismiss();
+    setIsThreadsOpen(true);
+    void refreshThreads();
+  }, [refreshThreads]);
+
+  const handleCloseThreads = useCallback(() => {
+    setIsThreadsOpen(false);
+  }, []);
+
+  const handleSelectThread = useCallback(
+    async (targetId: string) => {
+      setIsThreadsOpen(false);
+      if (targetId === threadId) return;
+      const loaded = await loadThread(targetId);
+      if (loaded) {
+        requestAnimationFrame(() => {
+          scrollerRef.current?.scrollToEnd(false);
+        });
+      }
+    },
+    [loadThread, threadId],
+  );
+
+  const handleNewThread = useCallback(() => {
+    setIsThreadsOpen(false);
+    resetConversation();
+  }, [resetConversation]);
 
   const handleBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -132,25 +174,25 @@ export default function ChatScreen() {
 
   const handleSubmit = useCallback(
     (text: string) => {
-      if (isResponding || !text.trim()) return;
+      if (isResponding || isLoadingThread || !text.trim()) return;
       setDraft("");
       void sendMessage(text);
       requestAnimationFrame(() => {
         scrollerRef.current?.scrollToEnd(true);
       });
     },
-    [isResponding, sendMessage],
+    [isLoadingThread, isResponding, sendMessage],
   );
 
   const handleRetry = useCallback(
     (messageId: string) => {
-      if (isResponding) return;
+      if (isResponding || isLoadingThread) return;
       void retryMessage(messageId);
       requestAnimationFrame(() => {
         scrollerRef.current?.scrollToEnd(true);
       });
     },
-    [isResponding, retryMessage],
+    [isLoadingThread, isResponding, retryMessage],
   );
 
   const handleQuickAction = useCallback(
@@ -251,18 +293,28 @@ export default function ChatScreen() {
             </View>
           </View>
 
-          {hasMessages ? (
+          <View className="ml-3 flex-row items-center gap-2">
             <TactileHeaderButton
-              onPress={resetConversation}
-              accessibilityLabel="Nova conversa"
-              className="ml-3 h-9 flex-row items-center justify-center gap-1.5 rounded-full border border-white/15 bg-surface-base px-3.5"
+              onPress={handleOpenThreads}
+              accessibilityLabel="Histórico de conversas"
+              className="h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-surface-base"
             >
-              <Ionicons name="add" size={16} color="#FFFFFF" />
-              <Text className="font-golos-semibold text-xs text-white">
-                Nova
-              </Text>
+              <Ionicons name="time-outline" size={18} color="#FFFFFF" />
             </TactileHeaderButton>
-          ) : null}
+
+            {hasMessages ? (
+              <TactileHeaderButton
+                onPress={resetConversation}
+                accessibilityLabel="Nova conversa"
+                className="h-9 flex-row items-center justify-center gap-1.5 rounded-full border border-white/15 bg-surface-base px-3.5"
+              >
+                <Ionicons name="add" size={16} color="#FFFFFF" />
+                <Text className="font-golos-semibold text-xs text-white">
+                  Nova
+                </Text>
+              </TactileHeaderButton>
+            ) : null}
+          </View>
         </View>
       </SafeAreaView>
 
@@ -272,7 +324,14 @@ export default function ChatScreen() {
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={0}
       >
-        {!hasMessages ? (
+        {isLoadingThread ? (
+          <View className="flex-1 items-center justify-center gap-3 px-6">
+            <ActivityIndicator size="small" color="#E14842" />
+            <Text className="font-golos text-sm text-muted">
+              Carregando conversa…
+            </Text>
+          </View>
+        ) : !hasMessages ? (
           <MessageScroller
             ref={scrollerRef}
             className="flex-1"
@@ -336,6 +395,20 @@ export default function ChatScreen() {
           </View>
         </View>
       </KeyboardAvoidingView>
+
+      <ChatThreadsSheet
+        visible={isThreadsOpen}
+        threads={threads}
+        activeThreadId={threadId}
+        isLoading={isLoadingThreads}
+        error={threadsError}
+        deletingThreadId={deletingThreadId}
+        onClose={handleCloseThreads}
+        onSelectThread={(id) => void handleSelectThread(id)}
+        onDeleteThread={(id) => void removeThread(id)}
+        onNewThread={handleNewThread}
+        onRetry={() => void refreshThreads()}
+      />
     </View>
   );
 }

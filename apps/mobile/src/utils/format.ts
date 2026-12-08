@@ -1,3 +1,23 @@
+import {
+  differenceInMinutes,
+  format,
+  isToday,
+  isValid,
+  isYesterday,
+  parseISO,
+} from "date-fns";
+import { ptBR } from "date-fns/locale/pt-BR";
+
+const toValidDate = (value: string | Date): Date | null => {
+  const date = typeof value === "string" ? parseISO(value) : value;
+  if (isValid(date)) return date;
+  if (typeof value === "string") {
+    const fallback = new Date(value);
+    if (isValid(fallback)) return fallback;
+  }
+  return null;
+};
+
 /**
  * Formats a monetary value to Brazilian Real (BRL) with space.
  * Example: formatCurrency("80.00") -> "R$ 80,00"
@@ -22,31 +42,48 @@ export const formatCep = (value: string): string => {
 
 /**
  * Formats an ISO date string or Date object into localized pt-BR string.
- * Example: formatDate("2026-09-06T08:00:00Z") -> "06 de set. de 2026"
+ * Example: formatDate("2026-09-06T08:00:00Z") -> "06 de set de 2026"
  */
 export const formatDate = (
   value: string | Date,
-  options?: Intl.DateTimeFormatOptions,
+  pattern = "dd 'de' MMM 'de' yyyy",
 ): string => {
-  try {
-    const date = typeof value === "string" ? new Date(value) : value;
-    if (isNaN(date.getTime())) return String(value);
-    return date.toLocaleDateString("pt-BR", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      ...options,
-    });
-  } catch {
-    return String(value);
+  const date = toValidDate(value);
+  if (!date) return String(value);
+  return format(date, pattern, { locale: ptBR });
+};
+
+/**
+ * Formats a time string in 24h HH:mm format.
+ */
+export const formatTime = (value: string | Date): string => {
+  const date = toValidDate(value);
+  if (!date) return "";
+  return format(date, "HH:mm", { locale: ptBR });
+};
+
+/**
+ * Formats a chat thread timestamp relative to now in pt-BR.
+ */
+export const formatRelativeThreadDate = (value: string | Date): string => {
+  const date = toValidDate(value);
+  if (!date) return "";
+
+  const diffMin = differenceInMinutes(new Date(), date);
+  if (diffMin < 1) return "Agora";
+  if (diffMin < 60) return `Há ${diffMin} min`;
+  if (isToday(date)) return format(date, "'Hoje,' HH:mm", { locale: ptBR });
+  if (isYesterday(date)) {
+    return format(date, "'Ontem,' HH:mm", { locale: ptBR });
   }
+  return format(date, "d MMM", { locale: ptBR });
 };
 
 /**
  * Translates product physical format to Brazilian Portuguese user-friendly label.
  */
-export const formatProductFormat = (format: string): string => {
-  switch (format) {
+export const formatProductFormat = (productFormat: string): string => {
+  switch (productFormat) {
     case "vinyl":
       return "Vinil";
     case "cd":
@@ -54,7 +91,7 @@ export const formatProductFormat = (format: string): string => {
     case "cassette":
       return "Fita K7";
     default:
-      return format;
+      return productFormat;
   }
 };
 
