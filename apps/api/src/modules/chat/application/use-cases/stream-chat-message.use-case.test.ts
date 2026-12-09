@@ -375,4 +375,59 @@ describe("StreamChatMessageUseCase", () => {
       ]);
     }
   });
+
+  it("logs structured turn telemetry aggregating tokens, rounds, and tools", async () => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const deps = createBaseDeps();
+      deps.catalog.findByFilters.mockResolvedValue([akinaBest]);
+
+      const { streamChatTurn } = scriptTurns([
+        [
+          {
+            type: "usage",
+            usage: { promptTokens: 400, completionTokens: 25, totalTokens: 425 },
+          },
+          {
+            type: "tool_calls",
+            toolCalls: [
+              {
+                id: "tc-1",
+                function: {
+                  name: CHAT_TOOL_NAMES.QUERY_CATALOG,
+                  arguments: { sortBy: "price_asc" },
+                },
+              },
+            ],
+          },
+        ],
+        [
+          { type: "delta", content: "O mais barato é BEST." },
+          {
+            type: "usage",
+            usage: { promptTokens: 520, completionTokens: 15, totalTokens: 535 },
+          },
+        ],
+      ]);
+
+      const useCase = new StreamChatMessageUseCase({
+        ...deps,
+        llmChat: { streamChatTurn },
+      });
+      await collectEvents(useCase, "Mais barato?");
+
+      const turnCall = infoSpy.mock.calls.find((call) => call[0] === "[chat] turn");
+      expect(turnCall).toBeDefined();
+      expect(JSON.parse(String(turnCall?.[1]))).toMatchObject({
+        status: "ok",
+        rounds: 2,
+        tools: [CHAT_TOOL_NAMES.QUERY_CATALOG],
+        productsCount: 1,
+        sourcesCount: 0,
+        tokens: { prompt: 920, completion: 40, total: 960 },
+      });
+    } finally {
+      infoSpy.mockRestore();
+    }
+  });
 });

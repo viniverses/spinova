@@ -197,9 +197,16 @@ export type LlmMessage =
       tool_call_id?: string;
     };
 
+export interface ChatLlmUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
 export type ChatLlmStreamChunk =
   | { type: "delta"; content: string }
-  | { type: "tool_calls"; toolCalls: ChatToolCall[] };
+  | { type: "tool_calls"; toolCalls: ChatToolCall[] }
+  | { type: "usage"; usage: ChatLlmUsage };
 
 export interface ChatLlmTurnOptions {
   tools?: ChatToolDefinition[];
