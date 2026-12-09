@@ -109,7 +109,7 @@ export const ProductGrid = ({
           <Text className="py-6 text-center font-golos text-xs text-white/30">
             Todos os produtos foram carregados
           </Text>
-        ) : null
+        ) : undefined
       }
       onEndReached={onEndReached}
       onEndReachedThreshold={0.4}

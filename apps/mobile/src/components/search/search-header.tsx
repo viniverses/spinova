@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRef } from "react";
+import { type ComponentRef, useRef } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { NavigationHeader } from "@/components/navigation/navigation-header";
 
@@ -16,7 +16,7 @@ export const SearchHeader = ({
   onPressBack,
   onPressHelp,
 }: SearchHeaderProps) => {
-  const inputRef = useRef<TextInput | null>(null);
+  const inputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
 
   return (
     <NavigationHeader

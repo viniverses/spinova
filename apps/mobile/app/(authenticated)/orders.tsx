@@ -133,7 +133,7 @@ export default function OrdersScreen() {
                 Não foi possível carregar mais pedidos. Tentar novamente
               </Text>
             </Pressable>
-          ) : null
+          ) : undefined
         }
         renderItem={({ item }) => (
           <OrderCard

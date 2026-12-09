@@ -3,10 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentActivityItem } from "@/components/beui/components/agent-activity";
 import {
   type ChatMessage,
-  type ChatThreadSummary,
-  deleteChatThread,
   getChatThread,
-  listChatThreads,
   streamChatMessage,
 } from "@/services/chat";
 import { formatTime } from "@/utils";
@@ -36,23 +33,24 @@ const mergeActivity = (
     : list.map((item, i) => (i === idx ? incoming : item));
 };
 
-export function useChat() {
+export type UseChatOptions = {
+  onThreadUpdated?: () => void;
+};
+
+export function useChat(options?: UseChatOptions) {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isResponding, setIsResponding] = useState(false);
-
-  const [threads, setThreads] = useState<ChatThreadSummary[]>([]);
-  const [isLoadingThreads, setIsLoadingThreads] = useState(false);
   const [isLoadingThread, setIsLoadingThread] = useState(false);
-  const [threadsError, setThreadsError] = useState<string | null>(null);
-  const [deletingThreadId, setDeletingThreadId] = useState<string | null>(null);
 
   const threadIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const threadsAbortRef = useRef<AbortController | null>(null);
   const activeIdRef = useRef<string | null>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
   messagesRef.current = messages;
+
+  const onThreadUpdatedRef = useRef(options?.onThreadUpdated);
+  onThreadUpdatedRef.current = options?.onThreadUpdated;
 
   const patchMessage = useCallback(
     (id: string, updater: (msg: ChatMessage) => ChatMessage) => {
@@ -67,39 +65,11 @@ export function useChat() {
     setIsResponding(false);
   }, []);
 
-  const refreshThreads = useCallback(async () => {
-    threadsAbortRef.current?.abort();
-    const controller = new AbortController();
-    threadsAbortRef.current = controller;
-    setIsLoadingThreads(true);
-    setThreadsError(null);
-
-    try {
-      const list = await listChatThreads(controller.signal);
-      if (controller.signal.aborted) return;
-      setThreads(list);
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      setThreadsError(
-        error instanceof Error && error.message
-          ? error.message
-          : "Não foi possível carregar o histórico de conversas.",
-      );
-    } finally {
-      if (threadsAbortRef.current === controller) {
-        threadsAbortRef.current = null;
-        setIsLoadingThreads(false);
-      }
-    }
-  }, []);
-
   useEffect(() => {
-    void refreshThreads();
     return () => {
       abortRef.current?.abort();
-      threadsAbortRef.current?.abort();
     };
-  }, [refreshThreads]);
+  }, []);
 
   const stopStreaming = useCallback(() => {
     const activeId = activeIdRef.current;
@@ -122,7 +92,7 @@ export function useChat() {
     async (
       text: string,
       assistantId: string,
-      options?: { regenerate?: boolean },
+      streamOptions?: { regenerate?: boolean },
     ) => {
       const controller = new AbortController();
       abortRef.current = controller;
@@ -151,7 +121,7 @@ export function useChat() {
           {
             message: text,
             ...(threadIdRef.current ? { threadId: threadIdRef.current } : {}),
-            ...(options?.regenerate && threadIdRef.current
+            ...(streamOptions?.regenerate && threadIdRef.current
               ? { regenerate: true }
               : {}),
           },
@@ -185,7 +155,7 @@ export function useChat() {
                 activities: completeSteps(msg.activities),
               }));
               finishResponse();
-              void refreshThreads();
+              onThreadUpdatedRef.current?.();
             },
             onError: fail,
           },
@@ -199,7 +169,7 @@ export function useChat() {
         if (abortRef.current === controller) finishResponse();
       }
     },
-    [finishResponse, patchMessage, refreshThreads],
+    [finishResponse, patchMessage],
   );
 
   const sendMessage = useCallback(
@@ -287,7 +257,6 @@ export function useChat() {
       const controller = new AbortController();
       abortRef.current = controller;
       setIsLoadingThread(true);
-      setThreadsError(null);
 
       try {
         const detail = await getChatThread(targetThreadId, controller.signal);
@@ -308,14 +277,7 @@ export function useChat() {
           })),
         );
         return true;
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          setThreadsError(
-            error instanceof Error && error.message
-              ? error.message
-              : "Não foi possível abrir esta conversa.",
-          );
-        }
+      } catch {
         return false;
       } finally {
         if (abortRef.current === controller) {
@@ -327,49 +289,15 @@ export function useChat() {
     [stopStreaming],
   );
 
-  const removeThread = useCallback(
-    async (targetThreadId: string): Promise<boolean> => {
-      setDeletingThreadId(targetThreadId);
-      setThreadsError(null);
-
-      try {
-        await deleteChatThread(targetThreadId);
-        setThreads((prev) => prev.filter((item) => item.id !== targetThreadId));
-        if (threadIdRef.current === targetThreadId) {
-          resetConversation();
-        }
-        return true;
-      } catch (error) {
-        setThreadsError(
-          error instanceof Error && error.message
-            ? error.message
-            : "Não foi possível apagar esta conversa.",
-        );
-        return false;
-      } finally {
-        setDeletingThreadId((current) =>
-          current === targetThreadId ? null : current,
-        );
-      }
-    },
-    [resetConversation],
-  );
-
   return {
     threadId,
     messages,
     isResponding,
-    threads,
-    isLoadingThreads,
     isLoadingThread,
-    threadsError,
-    deletingThreadId,
     sendMessage,
     retryMessage,
     stopStreaming,
     loadThread,
-    removeThread,
-    refreshThreads,
     resetConversation,
   };
 }

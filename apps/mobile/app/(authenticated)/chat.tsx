@@ -1,25 +1,16 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   Text,
   View,
 } from "react-native";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from "react-native-reanimated";
-import {
-  SafeAreaView,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { CitationItem } from "@/components/beui/components/citations";
 import { MessageGroup } from "@/components/beui/components/message";
@@ -31,56 +22,17 @@ import {
   type PromptAction,
   PromptInput,
 } from "@/components/beui/components/prompt-input";
-import { useReducedMotionPreference } from "@/components/beui/hooks/use-reduced-motion";
-import { SPRING_PRESS } from "@/components/beui/styles/motion";
 import { ChatEmptyState } from "@/components/chat/chat-empty-state";
+import { ChatHeader } from "@/components/chat/chat-header";
 import { ChatMessageRow } from "@/components/chat/chat-message-row";
 import {
   CHAT_PROMPT_BY_ID,
   CHAT_QUICK_PROMPTS,
 } from "@/components/chat/chat-prompts";
 import { ChatThreadsSheet } from "@/components/chat/chat-threads-sheet";
-import { VinylCuratorAvatar } from "@/components/chat/vinyl-curator-avatar";
 import { useChat } from "@/hooks/use-chat";
+import { useChatThreads } from "@/hooks/use-chat-threads";
 import type { ChatSource } from "@/services/chat";
-
-function TactileHeaderButton({
-  onPress,
-  accessibilityLabel,
-  className,
-  children,
-}: {
-  onPress: () => void;
-  accessibilityLabel: string;
-  className: string;
-  children: ReactNode;
-}) {
-  const reducedMotion = useReducedMotionPreference();
-  const scale = useSharedValue(1);
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
-
-  return (
-    <Pressable
-      onPress={onPress}
-      onPressIn={() => {
-        if (!reducedMotion) scale.value = withSpring(0.95, SPRING_PRESS);
-      }}
-      onPressOut={() => {
-        scale.value = withSpring(1, SPRING_PRESS);
-      }}
-      hitSlop={10}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      className="shrink-0"
-    >
-      <Animated.View style={animatedStyle}>
-        <View className={className}>{children}</View>
-      </Animated.View>
-    </Pressable>
-  );
-}
 
 const COMPOSER_ACTIONS: PromptAction[] = [
   ...CHAT_QUICK_PROMPTS.map((item) => ({
@@ -116,22 +68,26 @@ export default function ChatScreen() {
   const [isThreadsOpen, setIsThreadsOpen] = useState(false);
 
   const {
+    threads,
+    isLoadingThreads,
+    threadsError,
+    deletingThreadId,
+    refreshThreads,
+    invalidateThreads,
+    removeThread,
+  } = useChatThreads();
+
+  const {
     threadId,
     messages,
     isResponding,
-    threads,
-    isLoadingThreads,
     isLoadingThread,
-    threadsError,
-    deletingThreadId,
     sendMessage,
     retryMessage,
     stopStreaming,
     loadThread,
-    removeThread,
-    refreshThreads,
     resetConversation,
-  } = useChat();
+  } = useChat({ onThreadUpdated: invalidateThreads });
 
   const hasMessages = messages.length > 0;
 
@@ -157,6 +113,16 @@ export default function ChatScreen() {
       }
     },
     [loadThread, threadId],
+  );
+
+  const handleDeleteThread = useCallback(
+    async (targetId: string) => {
+      const deleted = await removeThread(targetId);
+      if (deleted && targetId === threadId) {
+        resetConversation();
+      }
+    },
+    [removeThread, resetConversation, threadId],
   );
 
   const handleNewThread = useCallback(() => {
@@ -242,81 +208,23 @@ export default function ChatScreen() {
       return activeStep.label;
     }
 
-    if ((activeMessage?.content.trim().length ?? 0) > 0) {
-      return "Respondendo…";
-    }
-
-    return "Pensando…";
+    return (activeMessage?.content.trim().length ?? 0) > 0
+      ? "Respondendo…"
+      : "Pensando…";
   }, [isResponding, messages]);
 
   return (
     <View className="flex-1 bg-black">
       <StatusBar style="light" />
 
-      {/* Custom slim header */}
-      <SafeAreaView
-        edges={["top", "left", "right"]}
-        className="border-b border-white/10 bg-black"
-      >
-        <View className="w-full max-w-3xl self-center flex-row items-center justify-between px-4 py-3">
-          <View className="min-w-0 flex-1 flex-row items-center gap-3">
-            <TactileHeaderButton
-              onPress={handleBack}
-              accessibilityLabel="Voltar"
-              className="h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-surface-base"
-            >
-              <Ionicons name="chevron-back" size={20} color="#FFFFFF" />
-            </TactileHeaderButton>
-
-            <VinylCuratorAvatar size={34} spinning={isResponding} />
-
-            <View className="min-w-0 flex-1">
-              <Text
-                numberOfLines={1}
-                className="font-sans text-base font-bold text-white"
-              >
-                Curador Spinova
-              </Text>
-              <View className="mt-0.5 flex-row items-center gap-1.5">
-                <View
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                    isResponding ? "bg-primary" : "bg-success"
-                  }`}
-                />
-                <Text
-                  numberOfLines={1}
-                  className="font-golos text-xs text-muted"
-                >
-                  {statusSubtitle}
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          <View className="ml-3 flex-row items-center gap-2">
-            <TactileHeaderButton
-              onPress={handleOpenThreads}
-              accessibilityLabel="Histórico de conversas"
-              className="h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-surface-base"
-            >
-              <Ionicons name="time-outline" size={18} color="#FFFFFF" />
-            </TactileHeaderButton>
-
-            {hasMessages ? (
-              <TactileHeaderButton
-                onPress={resetConversation}
-                accessibilityLabel="Nova conversa"
-                className="h-9 flex-row items-center justify-center gap-1.5 rounded-full border border-white/15 bg-surface-base px-3.5"
-              >
-                <Ionicons name="add" size={16} color="#FFFFFF" />
-                <Text className="font-golos-semibold text-xs text-white">
-                  Nova
-                </Text>
-              </TactileHeaderButton>
-            ) : null}
-          </View>
-        </View>
-      </SafeAreaView>
+      <ChatHeader
+        isResponding={isResponding}
+        statusSubtitle={statusSubtitle}
+        hasMessages={hasMessages}
+        onBack={handleBack}
+        onOpenThreads={handleOpenThreads}
+        onNewConversation={resetConversation}
+      />
 
       <KeyboardAvoidingView
         className="flex-1"
@@ -372,7 +280,6 @@ export default function ChatScreen() {
           </MessageScroller>
         )}
 
-        {/* Docked beUI PromptInput */}
         <View
           className="border-t border-white/10 bg-black px-4 pt-3"
           style={{ paddingBottom: Math.max(insets.bottom, 12) }}
@@ -405,7 +312,7 @@ export default function ChatScreen() {
         deletingThreadId={deletingThreadId}
         onClose={handleCloseThreads}
         onSelectThread={(id) => void handleSelectThread(id)}
-        onDeleteThread={(id) => void removeThread(id)}
+        onDeleteThread={(id) => void handleDeleteThread(id)}
         onNewThread={handleNewThread}
         onRetry={() => void refreshThreads()}
       />

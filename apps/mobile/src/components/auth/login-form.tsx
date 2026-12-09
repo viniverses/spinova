@@ -100,12 +100,12 @@ export const LoginForm = () => {
         disabled={busy}
         containerClassName="mb-6"
         accessibilityLabel="Senha"
-        onSubmitEditing={handleSubmit(onSubmit)}
+        onSubmitEditing={() => void handleSubmit(onSubmit)()}
         onChangeText={clearRootError}
       />
 
       <Pressable
-        onPress={handleSubmit(onSubmit)}
+        onPress={() => void handleSubmit(onSubmit)()}
         disabled={busy}
         className="min-h-14 flex-row items-center justify-center rounded-2xl bg-primary px-6 active:opacity-80 disabled:opacity-50"
         accessibilityRole="button"

@@ -1,4 +1,4 @@
-import type { ImageSourcePropType } from "react-native";
+import type { ImageProps } from "expo-image";
 
 /** Colunas 1 e 3 mais estreitas; coluna 2 dominante. A linha é mais larga que a tela para cortar as laterais. */
 export const COLUMN_GAP = 12;
@@ -9,9 +9,9 @@ export const CENTER_COLUMN_FRAC = 0.56;
 export const COLUMN_ASPECT_RATIO = 918.62 / 1284.12;
 
 export const AUTH_COLUMN_IMAGES: {
-  col1: ImageSourcePropType[];
-  col2: ImageSourcePropType[];
-  col3: ImageSourcePropType[];
+  col1: ImageProps["source"][];
+  col2: ImageProps["source"][];
+  col3: ImageProps["source"][];
 } = {
   col1: [
     require("../../../assets/albums/kelela-raven.png"),

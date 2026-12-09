@@ -25,7 +25,7 @@ export default function HelpDetailScreen() {
   }, [openHelp, router]);
 
   useEffect(() => {
-    const unsubscribe = navigation.addListener("beforeRemove", () => {
+    const unsubscribe = navigation.addListener("removed", () => {
       openHelp();
     });
 
@@ -38,7 +38,7 @@ export default function HelpDetailScreen() {
         : null;
 
     return () => {
-      unsubscribe();
+      queueMicrotask(unsubscribe);
       backHandler?.remove();
     };
   }, [navigation, handleBack, openHelp]);

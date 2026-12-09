@@ -1,11 +1,6 @@
 import React, { useCallback, useState } from "react";
-import {
-  type ImageSourcePropType,
-  type LayoutChangeEvent,
-  Platform,
-  View,
-} from "react-native";
-import { Image } from "expo-image";
+import { type LayoutChangeEvent, Platform, View } from "react-native";
+import { Image, type ImageProps } from "expo-image";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -39,7 +34,7 @@ const imageShadowStyle = {
 };
 
 type AnimatedColumnProps = {
-  images: ImageSourcePropType[];
+  images: ImageProps["source"][];
   duration?: number;
   /** Proporção do quadro (largura/altura). A imagem preenche o quadro com `contentFit="cover"`. */
   imageAspectRatio?: number;
