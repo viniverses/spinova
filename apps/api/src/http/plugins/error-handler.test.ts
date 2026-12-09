@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Elysia } from "elysia";
 
-import { UnauthorizedError } from "../errors/index.ts";
+import { UnauthorizedError } from "../errors/unauthorized.ts";
 import { RepositoryError } from "../../database/errors/repository.ts";
 import { errorHandlerPlugin } from "./error-handler.ts";
 

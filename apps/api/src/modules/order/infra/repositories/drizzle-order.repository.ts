@@ -23,7 +23,7 @@ import {
 import type {
   IOrderRepository,
   OrderPage,
-} from "../../domain/repositories/index.ts";
+} from "../../domain/repositories/order.repository.interface.ts";
 import { Money } from "../../../../shared/value-objects/money.ts";
 
 type OrderListRow = {
