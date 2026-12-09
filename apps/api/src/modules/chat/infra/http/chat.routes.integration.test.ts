@@ -155,15 +155,15 @@ describe("Chat routes integration", () => {
           ],
         };
       }),
-      ensureThreadExists: vi.fn(async (id: string) => {
-        if (id !== threadId) throw new ChatThreadNotFoundError();
-      }),
       deleteThread: vi.fn(async (id: string) => {
         if (id !== threadId) throw new ChatThreadNotFoundError();
       }),
     };
 
-    const executeMock = vi.fn(async function* () {
+    const executeMock = vi.fn(async function* (input: { threadId?: string }) {
+      if (input.threadId && input.threadId !== threadId) {
+        throw new ChatThreadNotFoundError();
+      }
       yield { type: "delta" as const, content: "ok" };
       yield { type: "done" as const };
     });

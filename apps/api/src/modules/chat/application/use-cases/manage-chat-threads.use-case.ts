@@ -15,7 +15,6 @@ export interface ChatThreadDetail {
 export interface ManageChatThreads {
   listThreads(userId: string, limit?: number): Promise<ChatThreadSummary[]>;
   getThread(threadId: string, userId: string): Promise<ChatThreadDetail>;
-  ensureThreadExists(threadId: string, userId: string): Promise<void>;
   deleteThread(threadId: string, userId: string): Promise<void>;
 }
 
@@ -117,13 +116,6 @@ export class ManageChatThreadsUseCase implements ManageChatThreads {
             ),
           },
     );
-  }
-
-  async ensureThreadExists(threadId: string, userId: string): Promise<void> {
-    const thread = await this.threadStore.findThreadById(threadId, userId);
-    if (!thread) {
-      throw new ChatThreadNotFoundError();
-    }
   }
 
   async deleteThread(threadId: string, userId: string): Promise<void> {

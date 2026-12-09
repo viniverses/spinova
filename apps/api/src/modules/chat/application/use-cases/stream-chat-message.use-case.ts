@@ -400,7 +400,7 @@ export class StreamChatMessageUseCase implements StreamChatMessage {
       const trimmedReply = finalReply.trim();
       if (!trimmedReply) {
         throw new ChatServiceUnavailableError(
-          "O assistente não conseguiu gerar uma resposta agora. Tente novamente em instantes.",
+          "The assistant could not generate a response right now. Please try again in a moment.",
         );
       }
 

@@ -1,14 +1,6 @@
 import { DomainError } from "../../../shared/errors/domain.ts";
 
-export class ProductNotFoundError extends DomainError {
-  public readonly code = "PRODUCT_NOT_FOUND";
-  public readonly productId: string;
-
-  constructor(productId: string, message = "Product not found.") {
-    super(message, { details: { productId } });
-    this.productId = productId;
-  }
-}
+export { ProductNotFoundError } from "../../../shared/errors/product-not-found.ts";
 
 export class WishlistDuplicateError extends DomainError {
   public readonly code = "WISHLIST_DUPLICATE";

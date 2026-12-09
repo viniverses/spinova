@@ -13,7 +13,7 @@ const SSE_HEARTBEAT_INTERVAL_MS = 15_000;
 export const createSseResponse = (
   produce: (signal: AbortSignal) => AsyncIterable<SseEvent>,
   requestSignal: AbortSignal,
-  fallbackErrorMessage = "Não foi possível concluir a resposta agora.",
+  fallbackErrorMessage = "Unable to complete the response right now.",
 ): Response => {
   const encoder = new TextEncoder();
   const heartbeatChunk = encoder.encode(": ping\n\n");

@@ -12,14 +12,14 @@ export type PublicRateLimitConfig = RateLimitConfig & {
 const ONE_MINUTE_MS = 60_000;
 const DEFAULT_MAX = 60;
 const DEFAULT_MESSAGE =
-  "Muitas requisições em sequência. Aguarde alguns instantes e tente novamente.";
+  "Too many requests in a row. Please wait a moment and try again.";
 
 export const RATE_LIMIT_PRESETS = {
   chat: {
     duration: ONE_MINUTE_MS,
     max: 15,
     message:
-      "Muitas mensagens em sequência. Aguarde alguns instantes e tente novamente.",
+      "Too many messages in a row. Please wait a moment and try again.",
   },
   chatThreads: {
     duration: ONE_MINUTE_MS,
@@ -29,7 +29,7 @@ export const RATE_LIMIT_PRESETS = {
     duration: ONE_MINUTE_MS,
     max: 10,
     message:
-      "Muitas tentativas de finalizar pedido em sequência. Aguarde alguns instantes e tente novamente.",
+      "Too many checkout attempts in a row. Please wait a moment and try again.",
   },
   address: {
     duration: ONE_MINUTE_MS,

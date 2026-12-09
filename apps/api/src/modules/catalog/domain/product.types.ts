@@ -4,6 +4,7 @@ import type {
   ProductImage,
   ProductSummary,
 } from "./product-summary.ts";
+import type { Pagination } from "../../../shared/contracts/pagination.ts";
 
 export type {
   ArtistSummary,
@@ -11,6 +12,7 @@ export type {
   ProductFormat,
   ProductImage,
 } from "./product-summary.ts";
+export type { Pagination };
 
 export interface ProductGalleryImage extends ProductImage {
   position: number;
@@ -39,10 +41,6 @@ export interface ProductDetail extends ProductSummary {
   unitsSold: number;
   createdAt: string;
 }
-
-import type { Pagination } from "../../../shared/contracts/pagination.ts";
-
-export type { Pagination };
 
 export interface ProductCatalogPage {
   items: ProductCatalogItem[];

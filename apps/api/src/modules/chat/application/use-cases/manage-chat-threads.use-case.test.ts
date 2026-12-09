@@ -200,10 +200,5 @@ describe("ManageChatThreadsUseCase", () => {
 
     await useCase.getThread(sampleThread.id, "user-1");
     expect(catalog.findByIds).not.toHaveBeenCalled();
-
-    store.findThreadById.mockResolvedValueOnce(null);
-    await expect(
-      useCase.ensureThreadExists("missing-id", "user-1"),
-    ).rejects.toBeInstanceOf(ChatThreadNotFoundError);
   });
 });

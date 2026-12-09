@@ -1,11 +1,16 @@
 import { t as Type, type Static } from "elysia";
 import {
+  PaginationSchema,
+  type PaginationDto,
+} from "../../../../http/schemas/common.schemas.ts";
+import {
   ProductEditionSchema,
   ProductFormatSchema,
   ProductCatalogItemSchema,
   ProductSchema,
 } from "../../../../http/schemas/product-summary.schemas.ts";
 
+export { PaginationSchema, type PaginationDto };
 export {
   BadRequestResponseSchema,
   ConflictResponseSchema,
@@ -161,13 +166,6 @@ export const ProductParamsSchema = Type.Object(
   },
   { additionalProperties: false },
 );
-
-import {
-  PaginationSchema,
-  type PaginationDto,
-} from "../../../../http/schemas/common.schemas.ts";
-
-export { PaginationSchema, type PaginationDto };
 
 export const ProductListResponseSchema = Type.Object(
   {

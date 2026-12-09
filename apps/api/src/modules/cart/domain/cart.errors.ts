@@ -1,27 +1,7 @@
 import { DomainError } from "../../../shared/errors/domain.ts";
 
-export class ProductNotFoundError extends DomainError {
-  public readonly code = "PRODUCT_NOT_FOUND";
-  public readonly productId: string;
-
-  constructor(productId: string, message = "Product not found.") {
-    super(message, { details: { productId } });
-    this.productId = productId;
-  }
-}
-
-export class InsufficientStockError extends DomainError {
-  public readonly code = "INSUFFICIENT_STOCK";
-  public readonly productId: string;
-
-  constructor(
-    productId: string,
-    message = "The requested quantity is not available.",
-  ) {
-    super(message, { details: { productId } });
-    this.productId = productId;
-  }
-}
+export { InsufficientStockError } from "../../../shared/errors/insufficient-stock.ts";
+export { ProductNotFoundError } from "../../../shared/errors/product-not-found.ts";
 
 export class CartItemNotFoundError extends DomainError {
   public readonly code = "CART_ITEM_NOT_FOUND";

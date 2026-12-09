@@ -6,6 +6,16 @@ import { openAPI } from "better-auth/plugins";
 import { db } from "@spinova/database";
 import { authI18n } from "./i18n.ts";
 
+const devTrustedOrigins =
+  env.NODE_ENV !== "production"
+    ? [
+        "http://localhost:*",
+        "exp://",
+        "exp://**",
+        "exp://192.168.*.*:*/**",
+      ]
+    : [];
+
 export const auth = betterAuth({
   baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
@@ -24,10 +34,7 @@ export const auth = betterAuth({
   },
   trustedOrigins: [
     "spinova-app://",
-    "http://localhost:*",
     "https://spinova-api-v2.vercel.app",
-    "exp://", // Trust all Expo URLs (prefix matching)
-    "exp://**", // Trust all Expo URLs (wildcard matching)
-    "exp://192.168.*.*:*/**", // Trust 192.168.x.x IP range with any port and path
+    ...devTrustedOrigins,
   ],
 });

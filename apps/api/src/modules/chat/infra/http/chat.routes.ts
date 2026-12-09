@@ -11,6 +11,10 @@ import { createSseResponse } from "../../../../http/sse.ts";
 import type { ManageChatThreads } from "../../application/use-cases/manage-chat-threads.use-case.ts";
 import type { StreamChatMessage } from "../../application/use-cases/stream-chat-message.use-case.ts";
 import { ChatThreadNotFoundError } from "../../domain/chat.errors.ts";
+import type {
+  ChatStreamEvent,
+  SendChatMessageInput,
+} from "../../domain/chat.types.ts";
 import {
   ChatMessageRequestSchema,
   ChatThreadDeleteResponseSchema,
@@ -24,6 +28,63 @@ import {
   UnauthorizedResponseSchema,
   ValidationErrorResponseSchema,
 } from "./chat.schemas.ts";
+
+const CHAT_SSE_FALLBACK_ERROR =
+  "Unable to complete the assistant response right now.";
+
+const createChatStreamResponse = async (
+  streamChatMessage: StreamChatMessage,
+  input: SendChatMessageInput,
+  requestSignal: AbortSignal,
+): Promise<Response> => {
+  if (!input.threadId) {
+    return createSseResponse(
+      (signal) => streamChatMessage.execute(input, signal),
+      requestSignal,
+      CHAT_SSE_FALLBACK_ERROR,
+    );
+  }
+
+  const abortController = new AbortController();
+  const forwardAbort = () => abortController.abort();
+  if (requestSignal.aborted) {
+    abortController.abort();
+  } else {
+    requestSignal.addEventListener("abort", forwardAbort, { once: true });
+  }
+
+  const generator = streamChatMessage.execute(input, abortController.signal);
+  let first: IteratorResult<ChatStreamEvent, void>;
+  try {
+    first = await generator.next();
+  } catch (error) {
+    requestSignal.removeEventListener("abort", forwardAbort);
+    throw error;
+  }
+
+  return createSseResponse(
+    async function* (signal) {
+      if (signal.aborted) {
+        abortController.abort();
+      } else {
+        signal.addEventListener("abort", forwardAbort, { once: true });
+      }
+
+      try {
+        if (!first.done) {
+          yield first.value;
+          yield* generator;
+        }
+      } finally {
+        requestSignal.removeEventListener("abort", forwardAbort);
+        signal.removeEventListener("abort", forwardAbort);
+        await generator.return();
+      }
+    },
+    requestSignal,
+    CHAT_SSE_FALLBACK_ERROR,
+  );
+};
 
 export interface ChatRoutesDependencies {
   authPlugin: AuthPlugin;
@@ -137,29 +198,17 @@ export const createChatRoutes = (deps: ChatRoutesDependencies) => {
       )
       .post(
         "/messages",
-        async ({ user, body, request }) => {
-          if (body.threadId && deps.manageChatThreads) {
-            await deps.manageChatThreads.ensureThreadExists(
-              body.threadId,
-              user.id,
-            );
-          }
-
-          return createSseResponse(
-            (signal) =>
-              deps.streamChatMessage.execute(
-                {
-                  userId: user.id,
-                  threadId: body.threadId,
-                  message: body.message.trim(),
-                  regenerate: body.regenerate,
-                },
-                signal,
-              ),
+        async ({ user, body, request }) =>
+          createChatStreamResponse(
+            deps.streamChatMessage,
+            {
+              userId: user.id,
+              threadId: body.threadId,
+              message: body.message.trim(),
+              regenerate: body.regenerate,
+            },
             request.signal,
-            "Não foi possível concluir a resposta do assistente agora.",
-          );
-        },
+          ),
         {
           body: ChatMessageRequestSchema,
           response: {

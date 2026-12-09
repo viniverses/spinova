@@ -176,8 +176,14 @@ export const buildOrderBy = (
   }
 };
 
+const {
+  imageUrl: _imageUrl,
+  imageAltText: _imageAltText,
+  ...productCatalogBaseSelection
+} = productCatalogSelection;
+
 const productDetailSelection = {
-  ...productCatalogSelection,
+  ...productCatalogBaseSelection,
   description: albums.description,
   createdAt: products.createdAt,
 };
@@ -260,7 +266,6 @@ export class DrizzleProductRepository implements IProductRepository {
       .from(products)
       .innerJoin(albums, eq(albums.id, products.albumId))
       .innerJoin(artists, eq(artists.id, albums.artistId))
-      .leftJoin(productImages, primaryImageJoinCondition)
       .where(eq(products.id, id))
       .limit(1);
 
@@ -316,10 +321,15 @@ export class DrizzleProductRepository implements IProductRepository {
 
     const sales = salesRows[0];
     const rating = ratingRows[0];
+    const primaryImage = images.find((img) => img.position === 0) ?? null;
 
     return {
       ...mapProductDetail(
-        row,
+        {
+          ...row,
+          imageUrl: primaryImage?.url ?? null,
+          imageAltText: primaryImage?.altText ?? null,
+        },
         {
           average: rating?.average ?? null,
           count: rating?.count ?? 0,
