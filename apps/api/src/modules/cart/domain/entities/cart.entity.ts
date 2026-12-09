@@ -9,7 +9,6 @@ import {
 } from "../cart.errors.ts";
 import type { CartProduct } from "../cart-product.ts";
 import { InsufficientStockError } from "../cart.errors.ts";
-import { Money } from "../../../../shared/value-objects/money.ts";
 
 export class Cart {
   private readonly _items: CartItemEntity[];
@@ -61,14 +60,13 @@ export class Cart {
     const index = this._items.findIndex(
       (item) => item.product.id === product.id,
     );
+    const item = this._items[index];
 
-    if (index === -1) {
+    if (!item) {
       this._items.push(new CartItemEntity(undefined, 1, product));
       return;
     }
 
-    const item = this._items[index];
-    if (!item) return;
     if (item.quantity >= maximumQuantity) {
       throw new InsufficientStockError(product.id);
     }
@@ -92,7 +90,8 @@ export class Cart {
     const index = this._items.findIndex(
       (item) => item.product.id === productId,
     );
-    if (index === -1) {
+    const item = this._items[index];
+    if (!item) {
       throw new CartItemNotFoundError(productId);
     }
 
@@ -100,8 +99,6 @@ export class Cart {
       throw new InsufficientStockError(productId);
     }
 
-    const item = this._items[index];
-    if (!item) return;
     this._items[index] = item.withQuantity(
       quantity,
       Math.min(availableStock, MAX_CART_ITEM_QUANTITY),
@@ -117,24 +114,5 @@ export class Cart {
     }
 
     this._items.splice(index, 1);
-  }
-
-  get totalQuantity(): number {
-    return this._items.reduce((sum, item) => sum + item.quantity, 0);
-  }
-
-  get subtotalMoney(): Money {
-    return this._items.reduce(
-      (subtotal, item) => subtotal.add(item.subtotal),
-      Money.zero(),
-    );
-  }
-
-  get subtotalInCents(): number {
-    return this.subtotalMoney.cents;
-  }
-
-  get subtotal(): string {
-    return this.subtotalMoney.toDecimal();
   }
 }

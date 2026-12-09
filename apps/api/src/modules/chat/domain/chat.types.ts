@@ -1,5 +1,3 @@
-export type ChatRole = "user" | "assistant";
-
 export interface SendChatMessageInput {
   userId: string;
   threadId?: string;

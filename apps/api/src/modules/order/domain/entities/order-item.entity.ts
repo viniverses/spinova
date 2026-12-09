@@ -52,12 +52,4 @@ export class OrderItem {
     this.unitPrice = props.unitPrice;
     this.product = props.product;
   }
-
-  public get subtotal(): Money {
-    return this.unitPrice.multiply(this.quantity);
-  }
-
-  public get subtotalInCents(): number {
-    return this.subtotal.cents;
-  }
 }

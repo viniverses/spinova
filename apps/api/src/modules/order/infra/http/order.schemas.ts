@@ -15,7 +15,6 @@ import {
   ProductImageSchema,
 } from "../../../../http/schemas/product-summary.schemas.ts";
 import {
-  ConflictResponseSchema,
   InternalServerErrorResponseSchema,
   NotFoundResponseSchema,
   UnauthorizedResponseSchema,
@@ -27,7 +26,6 @@ import {
 } from "../../application/use-cases/list-orders.use-case.ts";
 
 export {
-  ConflictResponseSchema,
   InternalServerErrorResponseSchema,
   NotFoundResponseSchema,
   OrderStatusSchema,

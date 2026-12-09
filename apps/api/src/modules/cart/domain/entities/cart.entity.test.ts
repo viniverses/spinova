@@ -17,35 +17,25 @@ describe("Cart & CartItemEntity", () => {
   it("creates empty cart entity", () => {
     const empty = Cart.empty();
     expect(empty.id).toBeNull();
-    expect(empty.items).toHaveLength(0);
-    expect(empty.totalQuantity).toBe(0);
-    expect(empty.subtotalInCents).toBe(0);
-    expect(empty.subtotal).toBe("0.00");
     expect(empty.items).toEqual([]);
   });
 
-  it("calculates subtotal and item count correctly with multiple items", () => {
+  it("holds multiple items with their quantities and unit prices", () => {
     const prod1 = createMockProduct({ price: "129.90" });
     const prod2 = createMockProduct({ id: "prod-2", price: "50.05" });
 
     const item1 = new CartItemEntity("item-1", 2, prod1);
     const item2 = new CartItemEntity("item-2", 3, prod2);
 
-    expect(item1.subtotalInCents).toBe(25980);
-    expect(item2.subtotalInCents).toBe(15015);
+    expect(item1.unitPrice.cents).toBe(12990);
+    expect(item2.unitPrice.cents).toBe(5005);
 
     const cart = new Cart("cart-123", [item1, item2]);
 
     expect(cart.id).toBe("cart-123");
-    expect(cart.totalQuantity).toBe(5);
-    expect(cart.subtotalInCents).toBe(40995);
-    expect(cart.subtotal).toBe("409.95");
-
-    expect(cart.id).toBe("cart-123");
-    expect(cart.totalQuantity).toBe(5);
-    expect(cart.subtotal).toBe("409.95");
     expect(cart.items).toHaveLength(2);
     expect(cart.items[0]?.product.id).toBe("prod-1");
+    expect(cart.items[1]?.product.id).toBe("prod-2");
   });
 
   it("owns add, change, and remove operations", () => {

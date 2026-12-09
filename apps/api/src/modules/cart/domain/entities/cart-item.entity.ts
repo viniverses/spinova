@@ -38,14 +38,6 @@ export class CartItemEntity {
     return new CartItemEntity(this.id, quantity, this.product);
   }
 
-  get subtotal(): Money {
-    return this.unitPrice.multiply(this.quantity);
-  }
-
-  get subtotalInCents(): number {
-    return this.subtotal.cents;
-  }
-
   private assertQuantity(quantity: number): void {
     if (
       !Number.isInteger(quantity) ||

@@ -19,7 +19,7 @@ export interface ManageChatThreads {
   deleteThread(threadId: string, userId: string): Promise<void>;
 }
 
-export const mapStoredMessagesToUi = (
+const mapStoredMessagesToUi = (
   stored: StoredChatMessage[],
 ): ChatThreadUiMessage[] => {
   const uiMessages: ChatThreadUiMessage[] = [];

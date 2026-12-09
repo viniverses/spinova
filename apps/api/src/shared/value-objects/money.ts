@@ -34,9 +34,6 @@ export class Money {
   }
 
   add(other: Money): Money {
-    if (other.currency !== this.currency) {
-      throw new RangeError("Cannot add amounts with different currencies.");
-    }
     return Money.fromCents(this.cents + other.cents);
   }
 
