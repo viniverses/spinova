@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  AiProviderError,
-  OpenAiCompatibleClient,
-  toOpenAiMessages,
-} from "./openai-client.ts";
+import { AiClient, toOpenAiMessages } from "./client.ts";
+import type { AiClientOverrides } from "./types.ts";
 
 const makeSseStream = (chunks: Array<Record<string, unknown> | "[DONE]">) => {
   const encoder = new TextEncoder();
@@ -23,6 +20,28 @@ const makeSseStream = (chunks: Array<Record<string, unknown> | "[DONE]">) => {
     },
   });
 };
+
+const makeClient = (
+  fetchImpl: typeof fetch,
+  overrides: AiClientOverrides = {},
+) =>
+  new AiClient({
+    chat: {
+      baseUrl: "http://localhost:11434/v1",
+      apiKey: "test-key",
+      model: "qwen2.5:7b",
+      timeoutMs: 5000,
+      ...overrides.chat,
+    },
+    embed: {
+      baseUrl: "http://localhost:11434/v1",
+      apiKey: "test-key",
+      model: "nomic-embed-text",
+      timeoutMs: 5000,
+      ...overrides.embed,
+    },
+    fetchImpl,
+  });
 
 describe("toOpenAiMessages", () => {
   it("maps system, user, assistant tool_calls, and tool messages with matched tool_call_ids", () => {
@@ -94,7 +113,7 @@ describe("toOpenAiMessages", () => {
   });
 });
 
-describe("OpenAiCompatibleClient", () => {
+describe("AiClient", () => {
   it("calls /embeddings via OpenAI SDK, sorts by index, and forwards optional dimensions", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
@@ -111,14 +130,12 @@ describe("OpenAiCompatibleClient", () => {
       ),
     );
 
-    const client = new OpenAiCompatibleClient({
-      baseUrl: "http://localhost:11434/v1/",
-      apiKey: "ollama",
-      model: "qwen2.5:7b",
-      embedModel: "text-embedding-3-small",
-      embedDimensions: 768,
-      timeoutMs: 5000,
-      fetchImpl: fetchMock as unknown as typeof fetch,
+    const client = makeClient(fetchMock as unknown as typeof fetch, {
+      embed: {
+        baseUrl: "http://localhost:11434/v1/",
+        model: "text-embedding-3-small",
+        dimensions: 768,
+      },
     });
 
     const vectors = await client.embed(["vinil 180g", "frete"]);
@@ -143,18 +160,14 @@ describe("OpenAiCompatibleClient", () => {
   it("throws AiProviderError with HTTP_ERROR on non-2xx responses", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
-        JSON.stringify({ error: { message: "model not found", type: "invalid_request_error" } }),
+        JSON.stringify({
+          error: { message: "model not found", type: "invalid_request_error" },
+        }),
         { status: 404, headers: { "Content-Type": "application/json" } },
       ),
     );
 
-    const client = new OpenAiCompatibleClient({
-      baseUrl: "http://localhost:11434/v1",
-      model: "qwen2.5:7b",
-      embedModel: "nomic-embed-text",
-      timeoutMs: 5000,
-      fetchImpl: fetchMock as unknown as typeof fetch,
-    });
+    const client = makeClient(fetchMock as unknown as typeof fetch);
 
     await expect(client.embed(["teste"])).rejects.toMatchObject({
       name: "AiProviderError",
@@ -175,25 +188,15 @@ describe("OpenAiCompatibleClient", () => {
       ),
     );
 
-    const client = new OpenAiCompatibleClient({
-      baseUrl: "http://localhost:11434/v1",
-      model: "qwen2.5:7b",
-      embedModel: "nomic-embed-text",
-      timeoutMs: 5000,
-      fetchImpl: fetchMock as unknown as typeof fetch,
-    });
+    const client = makeClient(fetchMock as unknown as typeof fetch);
 
     await expect(client.embed(["a", "b"])).rejects.toMatchObject({
       name: "AiProviderError",
       code: "INVALID_RESPONSE",
     });
 
-    const badVectorClient = new OpenAiCompatibleClient({
-      baseUrl: "http://localhost:11434/v1",
-      model: "qwen2.5:7b",
-      embedModel: "nomic-embed-text",
-      timeoutMs: 5000,
-      fetchImpl: vi.fn().mockResolvedValue(
+    const badVectorClient = makeClient(
+      vi.fn().mockResolvedValue(
         new Response(
           JSON.stringify({
             object: "list",
@@ -203,7 +206,7 @@ describe("OpenAiCompatibleClient", () => {
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
       ) as unknown as typeof fetch,
-    });
+    );
 
     await expect(badVectorClient.embed(["a"])).rejects.toMatchObject({
       name: "AiProviderError",
@@ -211,7 +214,7 @@ describe("OpenAiCompatibleClient", () => {
     });
   });
 
-  it("uses embedTimeoutMs independently of timeoutMs for /embeddings", async () => {
+  it("uses embed.timeoutMs independently of chat.timeoutMs for /embeddings", async () => {
     const fetchMock = vi.fn().mockImplementation(
       (_url: string, init?: RequestInit) =>
         new Promise((_resolve, reject) => {
@@ -224,13 +227,9 @@ describe("OpenAiCompatibleClient", () => {
         }),
     );
 
-    const client = new OpenAiCompatibleClient({
-      baseUrl: "http://localhost:11434/v1",
-      model: "qwen2.5:7b",
-      embedModel: "nomic-embed-text",
-      timeoutMs: 5000,
-      embedTimeoutMs: 30,
-      fetchImpl: fetchMock as unknown as typeof fetch,
+    const client = makeClient(fetchMock as unknown as typeof fetch, {
+      chat: { timeoutMs: 5000 },
+      embed: { timeoutMs: 30 },
     });
 
     await expect(client.embed(["teste"])).rejects.toMatchObject({
@@ -246,14 +245,22 @@ describe("OpenAiCompatibleClient", () => {
         object: "chat.completion.chunk",
         created: 1,
         model: "qwen2.5:7b",
-        choices: [{ index: 0, delta: { role: "assistant", content: "Oi, " }, finish_reason: null }],
+        choices: [
+          {
+            index: 0,
+            delta: { role: "assistant", content: "Oi, " },
+            finish_reason: null,
+          },
+        ],
       },
       {
         id: "chatcmpl-1",
         object: "chat.completion.chunk",
         created: 1,
         model: "qwen2.5:7b",
-        choices: [{ index: 0, delta: { content: "colecionador!" }, finish_reason: null }],
+        choices: [
+          { index: 0, delta: { content: "colecionador!" }, finish_reason: null },
+        ],
       },
       {
         id: "chatcmpl-1",
@@ -272,13 +279,7 @@ describe("OpenAiCompatibleClient", () => {
       }),
     );
 
-    const client = new OpenAiCompatibleClient({
-      baseUrl: "http://localhost:11434/v1",
-      model: "qwen2.5:7b",
-      embedModel: "nomic-embed-text",
-      timeoutMs: 5000,
-      fetchImpl: fetchMock as unknown as typeof fetch,
-    });
+    const client = makeClient(fetchMock as unknown as typeof fetch);
 
     const deltas: string[] = [];
     for await (const chunk of client.streamChatTurn([
@@ -328,7 +329,9 @@ describe("OpenAiCompatibleClient", () => {
               tool_calls: [
                 {
                   index: 0,
-                  function: { arguments: '"price_asc","format":"vinyl","limit":2}' },
+                  function: {
+                    arguments: '"price_asc","format":"vinyl","limit":2}',
+                  },
                 },
                 {
                   index: 1,
@@ -362,13 +365,7 @@ describe("OpenAiCompatibleClient", () => {
       }),
     );
 
-    const client = new OpenAiCompatibleClient({
-      baseUrl: "http://localhost:11434/v1",
-      model: "qwen2.5:7b",
-      embedModel: "nomic-embed-text",
-      timeoutMs: 5000,
-      fetchImpl: fetchMock as unknown as typeof fetch,
-    });
+    const client = makeClient(fetchMock as unknown as typeof fetch);
 
     const chunks = [];
     for await (const chunk of client.streamChatTurn(
@@ -390,7 +387,6 @@ describe("OpenAiCompatibleClient", () => {
       chunks.push(chunk);
     }
 
-    // Filler content on the same chunk as tool_calls is suppressed; only assembled tool_calls emitted
     expect(chunks).toEqual([
       {
         type: "tool_calls",
@@ -449,18 +445,14 @@ describe("OpenAiCompatibleClient", () => {
       "[DONE]",
     ]);
 
-    const client = new OpenAiCompatibleClient({
-      baseUrl: "http://localhost:11434/v1",
-      model: "qwen2.5:7b",
-      embedModel: "nomic-embed-text",
-      timeoutMs: 5000,
-      fetchImpl: vi.fn().mockResolvedValue(
+    const client = makeClient(
+      vi.fn().mockResolvedValue(
         new Response(body, {
           status: 200,
           headers: { "Content-Type": "text/event-stream" },
         }),
       ) as unknown as typeof fetch,
-    });
+    );
 
     const chunks = [];
     for await (const chunk of client.streamChatTurn([
@@ -508,18 +500,14 @@ describe("OpenAiCompatibleClient", () => {
       "[DONE]",
     ]);
 
-    const truncatedClient = new OpenAiCompatibleClient({
-      baseUrl: "http://localhost:11434/v1",
-      model: "qwen2.5:7b",
-      embedModel: "nomic-embed-text",
-      timeoutMs: 5000,
-      fetchImpl: vi.fn().mockResolvedValue(
+    const truncatedClient = makeClient(
+      vi.fn().mockResolvedValue(
         new Response(truncatedBody, {
           status: 200,
           headers: { "Content-Type": "text/event-stream" },
         }),
       ) as unknown as typeof fetch,
-    });
+    );
 
     const truncatedChunks = [];
     for await (const chunk of truncatedClient.streamChatTurn([
@@ -577,13 +565,7 @@ describe("OpenAiCompatibleClient", () => {
       }),
     );
 
-    const client = new OpenAiCompatibleClient({
-      baseUrl: "http://localhost:11434/v1",
-      model: "qwen2.5:7b",
-      embedModel: "nomic-embed-text",
-      timeoutMs: 5000,
-      fetchImpl: fetchMock as unknown as typeof fetch,
-    });
+    const client = makeClient(fetchMock as unknown as typeof fetch);
 
     const chunks = [];
     for await (const chunk of client.streamChatTurn(
@@ -612,7 +594,7 @@ describe("OpenAiCompatibleClient", () => {
     expect(sentBody.tool_choice).toBe("none");
   });
 
-  it("throws AiProviderError with TIMEOUT when request exceeds timeoutMs", async () => {
+  it("throws AiProviderError with TIMEOUT when request exceeds chat.timeoutMs", async () => {
     const fetchMock = vi.fn().mockImplementation(
       (_url: string, init?: RequestInit) =>
         new Promise((_resolve, reject) => {
@@ -625,12 +607,8 @@ describe("OpenAiCompatibleClient", () => {
         }),
     );
 
-    const client = new OpenAiCompatibleClient({
-      baseUrl: "http://localhost:11434/v1",
-      model: "qwen2.5:7b",
-      embedModel: "nomic-embed-text",
-      timeoutMs: 30,
-      fetchImpl: fetchMock as unknown as typeof fetch,
+    const client = makeClient(fetchMock as unknown as typeof fetch, {
+      chat: { timeoutMs: 30 },
     });
 
     const consume = async () => {
@@ -667,7 +645,9 @@ describe("OpenAiCompatibleClient", () => {
             object: "chat.completion.chunk",
             created: 1,
             model: "deepseek-chat",
-            choices: [{ index: 0, delta: { content: "Oi!" }, finish_reason: "stop" }],
+            choices: [
+              { index: 0, delta: { content: "Oi!" }, finish_reason: "stop" },
+            ],
           },
           "[DONE]",
         ]),
@@ -675,15 +655,17 @@ describe("OpenAiCompatibleClient", () => {
       );
     });
 
-    const client = new OpenAiCompatibleClient({
-      baseUrl: "https://api.deepseek.com",
-      apiKey: "ds-secret",
-      embedBaseUrl: "http://localhost:11434/v1",
-      embedApiKey: "ollama",
-      model: "deepseek-chat",
-      embedModel: "nomic-embed-text",
-      timeoutMs: 5000,
-      fetchImpl: fetchMock as unknown as typeof fetch,
+    const client = makeClient(fetchMock as unknown as typeof fetch, {
+      chat: {
+        baseUrl: "https://api.deepseek.com",
+        apiKey: "ds-secret",
+        model: "deepseek-chat",
+      },
+      embed: {
+        baseUrl: "http://localhost:11434/v1",
+        apiKey: "ollama",
+        model: "nomic-embed-text",
+      },
     });
 
     const deltas: string[] = [];
@@ -702,5 +684,63 @@ describe("OpenAiCompatibleClient", () => {
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
       "http://localhost:11434/v1/embeddings",
     );
+  });
+
+  it("requests stream_options.include_usage and yields a usage chunk when provided", async () => {
+    const body = makeSseStream([
+      {
+        id: "chatcmpl-usage",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "deepseek-chat",
+        choices: [
+          { index: 0, delta: { content: "Olá!" }, finish_reason: "stop" },
+        ],
+      },
+      {
+        id: "chatcmpl-usage",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "deepseek-chat",
+        choices: [],
+        usage: { prompt_tokens: 120, completion_tokens: 18, total_tokens: 138 },
+      },
+      "[DONE]",
+    ]);
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(body, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      }),
+    );
+
+    const client = makeClient(fetchMock as unknown as typeof fetch, {
+      chat: {
+        baseUrl: "https://api.deepseek.com/v1",
+        apiKey: "ds-key",
+        model: "deepseek-chat",
+      },
+    });
+
+    const chunks = [];
+    for await (const chunk of client.streamChatTurn([
+      { role: "user", content: "Oi" },
+    ])) {
+      chunks.push(chunk);
+    }
+
+    expect(chunks).toEqual([
+      { type: "delta", content: "Olá!" },
+      {
+        type: "usage",
+        usage: { promptTokens: 120, completionTokens: 18, totalTokens: 138 },
+      },
+    ]);
+
+    const sentBody = JSON.parse(
+      String((fetchMock.mock.calls[0]?.[1] as RequestInit).body),
+    ) as Record<string, unknown>;
+    expect(sentBody.stream_options).toEqual({ include_usage: true });
   });
 });

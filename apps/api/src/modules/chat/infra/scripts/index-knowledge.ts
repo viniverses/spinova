@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { createAiClient, resolveAiClientConfig } from "@spinova/ai";
+import { createAiClient } from "@spinova/ai";
 import { getAllHelpTopics } from "@spinova/content";
 import {
   KNOWLEDGE_EMBEDDING_DIMENSIONS,
@@ -174,20 +174,21 @@ const buildProductChunks = async (): Promise<ChunkDraft[]> => {
 
 const run = async () => {
   const forceReindex = process.argv.includes("--force");
-  const aiConfig = resolveAiClientConfig({
-    embedTimeoutMs: Math.max(env.OLLAMA_EMBED_TIMEOUT_MS, env.OLLAMA_TIMEOUT_MS),
+  const aiClient = createAiClient({
+    embed: {
+      timeoutMs: Math.max(env.AI_EMBED_TIMEOUT_MS, env.AI_TIMEOUT_MS),
+    },
   });
-  const aiClient = createAiClient(aiConfig);
 
   console.log(
-    `[rag:index] Connecting to AI provider at ${aiConfig.embedBaseUrl ?? aiConfig.baseUrl} (embed model: ${aiConfig.embedModel}${forceReindex ? ", --force" : ""})`,
+    `[rag:index] Connecting to AI provider at ${env.AI_EMBED_BASE_URL} (embed model: ${env.AI_EMBED_MODEL}${forceReindex ? ", --force" : ""})`,
   );
 
   const helpChunks = buildHelpChunks();
   const productChunks = await buildProductChunks();
   const allChunks = [...helpChunks, ...productChunks].map((chunk) => ({
     ...chunk,
-    contentHash: computeContentHash(chunk, aiConfig.embedModel),
+    contentHash: computeContentHash(chunk, env.AI_EMBED_MODEL),
   }));
 
   console.log(
@@ -236,7 +237,7 @@ const run = async () => {
       const embedding = embeddings[i]!;
       if (embedding.length !== KNOWLEDGE_EMBEDDING_DIMENSIONS) {
         throw new Error(
-          `Embedding dimension mismatch: expected ${KNOWLEDGE_EMBEDDING_DIMENSIONS}, received ${embedding.length} from "${aiConfig.embedModel}".`,
+          `Embedding dimension mismatch: expected ${KNOWLEDGE_EMBEDDING_DIMENSIONS}, received ${embedding.length} from "${env.AI_EMBED_MODEL}".`,
         );
       }
 
