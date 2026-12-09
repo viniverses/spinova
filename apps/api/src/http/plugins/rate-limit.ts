@@ -98,10 +98,23 @@ export const userRateLimit = (config: RateLimitConfig = {}): Elysia => {
   }) as unknown as Elysia;
 };
 
+const getSocketIp = (
+  request: Request,
+  server: { requestIP?: (req: Request) => { address?: string } | null } | null,
+): string | undefined => {
+  try {
+    return server?.requestIP?.(request)?.address ?? undefined;
+  } catch {
+    // @elysia/node exposes requestIP() as a throwing stub.
+    return undefined;
+  }
+};
+
 /**
  * Scoped rate limiter for public routes, keyed by a configured trusted proxy
- * header (when explicitly set or on Vercel) or the socket IP — never trusting
- * arbitrary `X-Forwarded-For` headers by default.
+ * header (when explicitly set or on Vercel) or the socket IP when supported by
+ * the runtime adapter — never trusting arbitrary `X-Forwarded-For` headers by
+ * default.
  */
 export const publicRateLimit = (
   config: PublicRateLimitConfig = {},
@@ -126,7 +139,7 @@ export const publicRateLimit = (
         if (forwardedIp) return `ip:${forwardedIp}`;
       }
 
-      const socketIp = server?.requestIP?.(request)?.address;
+      const socketIp = getSocketIp(request, server);
       return socketIp ? `ip:${socketIp}` : "ip:unknown";
     },
     errorResponse: createTooManyRequestsResponse(message),

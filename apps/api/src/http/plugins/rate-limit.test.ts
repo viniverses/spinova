@@ -1,3 +1,4 @@
+import { createServer } from "node:net";
 import { node } from "@elysia/node";
 import { Elysia, t } from "elysia";
 import { describe, expect, it } from "vitest";
@@ -260,5 +261,45 @@ describe("publicRateLimit", () => {
         )
       ).status,
     ).toBe(429);
+  });
+
+  it("falls back cleanly when listening on @elysia/node where server.requestIP throws", async () => {
+    const port = await new Promise<number>((resolve, reject) => {
+      const probe = createServer();
+      probe.once("error", reject);
+      probe.listen(0, "127.0.0.1", () => {
+        const address = probe.address();
+        if (!address || typeof address === "string") {
+          probe.close(() => reject(new Error("Failed to allocate test port")));
+          return;
+        }
+        probe.close((err) => (err ? reject(err) : resolve(address.port)));
+      });
+    });
+
+    const publicRoutes = new Elysia({ prefix: "/public", name: "node-listen" })
+      .use(publicRateLimit({ max: 1, duration: 60_000 }))
+      .get("/", () => ({ ok: true }));
+
+    const app = new Elysia({ adapter: node() })
+      .use(errorHandlerPlugin)
+      .use(publicRoutes);
+
+    const server = await new Promise<{ stop: () => unknown }>((resolve) => {
+      app.listen({ port, hostname: "127.0.0.1" }, (info) => resolve(info));
+    });
+
+    try {
+      const first = await fetch(`http://127.0.0.1:${port}/public/`);
+      expect(first.status).toBe(200);
+      await expect(first.json()).resolves.toEqual({ ok: true });
+
+      const second = await fetch(`http://127.0.0.1:${port}/public/`);
+      expect(second.status).toBe(429);
+      const body = (await second.json()) as { error: { code: string } };
+      expect(body.error.code).toBe("TOO_MANY_REQUESTS");
+    } finally {
+      await server.stop();
+    }
   });
 });
